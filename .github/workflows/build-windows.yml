@@ -3,8 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/build-windows.yml'
 permissions:
   contents: read
 jobs:
@@ -19,6 +17,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
+      - name: Install MSVC 14.44 ATL and MFC
+        shell: powershell
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $p = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL --add Microsoft.VisualStudio.Component.VC.14.44.17.14.MFC --quiet --norestart --wait" -Wait -PassThru
+          if ($p.ExitCode -notin @(0,3010)) { throw "Visual Studio installer exit code: $($p.ExitCode)" }
+          $atl = Get-ChildItem "$vs\VC\Tools\MSVC\14.44*\atlmfc\include\atlbase.h" -ErrorAction SilentlyContinue
+          if (-not $atl) { throw "MSVC 14.44 ATL headers missing" }
       - name: Prepare and build
         shell: cmd
         env:
