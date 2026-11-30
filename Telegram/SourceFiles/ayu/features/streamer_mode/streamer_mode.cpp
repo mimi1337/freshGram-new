@@ -7,70 +7,32 @@
 
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
-#include "ayu/features/streamer_mode/platform/platform_streamer_mode.h"
 #include "ayu/ayu_settings.h"
-#include "core/application.h"
+#include "core/core_screenshot_protection.h"
+#include "platform/platform_specific.h"
 #include "rpl/combine.h"
 #include "rpl/map.h"
 #include "ui/effects/spoiler_mess.h"
 #include "ui/text/text.h"
 #include "ui/text/text_utilities.h"
-#include "window/window_controller.h"
 
-#include <QtCore/QVariant>
 #include <algorithm>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
-#include <QtWidgets/QApplication>
-#include <QtWidgets/QWidget>
 
 namespace AyuFeatures::StreamerMode {
 
-namespace {
-
-constexpr auto kHiddenProperty = "FreshStreamerModeHidden";
-
-[[nodiscard]] bool IsWindowCaptureExcluded(not_null<QWidget*> widget) {
-	return widget->property(kHiddenProperty).toBool();
-}
-
-void SetWindowCaptureExcluded(QWidget *widget, bool excluded) {
-	const auto window = widget->window();
-	Platform::SetWindowCaptureExcluded(window, excluded);
-	window->setProperty(kHiddenProperty, excluded);
-}
-
-} // namespace
-
-void apply(bool enabled) {
-	enabled = enabled
-		&& AyuSettings::getInstance().streamerHideWholeWindow();
-	Core::App().enumerateWindows([=](not_null<Window::Controller*> window) {
-		SetWindowCaptureExcluded(window->widget(), enabled);
-	});
-	for (const auto widget : QApplication::topLevelWidgets()) {
-		if (!widget->windowHandle()) {
-			continue;
-		}
-		if (enabled) {
-			if (widget->isVisible()
-				&& !IsWindowCaptureExcluded(widget)) {
-				SetWindowCaptureExcluded(widget, true);
-			}
-		} else if (IsWindowCaptureExcluded(widget)) {
-			SetWindowCaptureExcluded(widget, false);
-		}
+void init(Core::ScreenshotProtection &protection, rpl::lifetime &lifetime) {
+	if (!Platform::ScreenshotProtectionSupported()) {
+		return;
 	}
-}
-
-void hideWidgetWindow(QWidget *widget) {
-	SetWindowCaptureExcluded(
-		widget,
-		AyuSettings::getInstance().streamerHideWholeWindow());
-}
-
-void showWidgetWindow(QWidget *widget) {
-	SetWindowCaptureExcluded(widget, false);
+	auto &settings = AyuSettings::getInstance();
+	protection.addContentReason(
+		rpl::combine(
+			settings.streamerModeValue(),
+			settings.streamerHideWholeWindowValue(),
+			[](bool mode, bool hide) { return mode && hide; }),
+		lifetime);
 }
 
 bool spoilersActive() {

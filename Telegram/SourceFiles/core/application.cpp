@@ -465,6 +465,7 @@ void Application::run() {
 
 	DEBUG_LOG(("Application Info: window created..."));
 
+	AyuFeatures::StreamerMode::init(screenshotProtection(), _lifetime);
 	startDomain();
 	startTray();
 	FreshLockTriggers::Init();
@@ -633,10 +634,6 @@ void Application::processCreatedWindow(
 	}
 	window->openInMediaViewRequests(
 	) | rpl::start_to_stream(_openInMediaViewRequests, window->lifetime());
-
-	if (AyuSettings::getInstance().streamerMode()) {
-		AyuFeatures::StreamerMode::hideWidgetWindow(window->widget());
-	}
 }
 
 void Application::startMediaView() {

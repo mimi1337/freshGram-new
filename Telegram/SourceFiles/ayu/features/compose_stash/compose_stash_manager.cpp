@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_common.h"
 #include "apiwrap.h"
+#include "ayu/features/compose_stash/compose_stash_storage.h"
 #include "boxes/send_files_box.h"
 #include "chat_helpers/compose/compose_show.h"
 #include "data/data_changes.h"
@@ -19,10 +20,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "menu/menu_send.h"
+#include "storage/storage_folder_archive.h"
 #include "ui/widgets/popup_menu.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtCore/QFileInfo>
+#include <iterator>
 
 namespace HistoryView::Controls {
 namespace {
@@ -62,6 +67,27 @@ void FillStashMenu(
 		tr::lng_context_send_message(tr::now),
 		[=] { send({}); },
 		&st::menuIconSend);
+}
+
+[[nodiscard]] QString UnavailableSource(const Ui::PreparedFile &file) {
+	if (!file.path.isEmpty()) {
+		const auto info = QFileInfo(file.path);
+		if (!info.isFile() || !info.isReadable() || !info.size()) {
+			return file.path;
+		}
+	}
+	if (const auto archive = file.archive.get()) {
+		if (!archive->folder.isEmpty()) {
+			const auto folder = QFileInfo(archive->folder);
+			if (!folder.isDir() || !folder.isReadable()) {
+				return archive->folder;
+			}
+		}
+		if (!Storage::GatherArchiveEntries(*archive)) {
+			return file.displayName;
+		}
+	}
+	return file.videoCover ? UnavailableSource(*file.videoCover) : QString();
 }
 
 } // namespace
@@ -122,12 +148,26 @@ bool StashManager::applicable(const Data::ComposeStash &stash) const {
 }
 
 bool StashManager::checkApplicable(const Data::ComposeStash &stash) const {
-	if (applicable(stash)) {
-		return true;
-	} else if (stash.hasFiles()) {
-		_data.filesError(stash.files);
+	if (!applicable(stash)
+		|| stash.files.error != Ui::PreparedList::Error::None) {
+		if (stash.hasFiles()) {
+			_data.filesError(stash.files);
+		}
+		return false;
 	}
-	return false;
+	const auto available = [&](const auto &files) {
+		for (const auto &file : files) {
+			const auto path = UnavailableSource(file);
+			if (!path.isEmpty()) {
+				_data.filesError(Ui::PreparedList(
+					Ui::PreparedList::Error::EmptyFile,
+					path));
+				return false;
+			}
+		}
+		return true;
+	};
+	return available(stash.files.files) && available(stash.files.filesToProcess);
 }
 
 bool StashManager::canExchange() const {
@@ -174,7 +214,27 @@ void StashManager::keepFiles(Ui::PreparedList &&files) {
 	if (!key) {
 		return;
 	} else if (const auto stash = current()) {
-		stash->files = std::move(files);
+		auto &existing = stash->files;
+		if (!stash->hasFiles()) {
+			existing = std::move(files);
+		} else {
+			existing.files.insert(
+				existing.files.end(),
+				std::make_move_iterator(files.files.begin()),
+				std::make_move_iterator(files.files.end()));
+			existing.filesToProcess.insert(
+				existing.filesToProcess.end(),
+				std::make_move_iterator(files.filesToProcess.begin()),
+				std::make_move_iterator(files.filesToProcess.end()));
+			if (!existing.overrideSendImagesAsPhotos) {
+				existing.overrideSendImagesAsPhotos = files.overrideSendImagesAsPhotos;
+			}
+			if (existing.error == Ui::PreparedList::Error::None) {
+				existing.error = files.error;
+				existing.errorData = std::move(files.errorData);
+			}
+		}
+		FreshComposeStash::Persist(history, key, stash);
 	} else {
 		auto created = std::make_unique<Data::ComposeStash>();
 		created->files = std::move(files);
@@ -198,11 +258,12 @@ void StashManager::sendStashed(Api::SendOptions options) {
 	}
 	auto kept = _data.take();
 	auto taken = history->takeComposeStash(key);
+	const auto hadFiles = taken->hasFiles();
 	_openedBox = nullptr;
 	applyStash(std::move(*taken));
 	if (const auto box = _openedBox.data()) {
 		box->sendWithOptions(options);
-	} else {
+	} else if (!hadFiles) {
 		_data.send(options);
 	}
 	if (kept) {
@@ -222,7 +283,8 @@ bool StashManager::canTakeFromBox() const {
 		return false;
 	}
 	const auto previous = current();
-	return !previous || applicable(*previous);
+	return !previous || (applicable(*previous)
+		&& previous->files.error == Ui::PreparedList::Error::None);
 }
 
 void StashManager::takeFromBox(SendFilesStashed &&stashed) {

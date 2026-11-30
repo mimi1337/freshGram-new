@@ -8,6 +8,7 @@ namespace FreshDatabaseBackup {
 [[nodiscard]] bool create();
 [[nodiscard]] bool restore(int &index);
 void startPeriodic();
+void finish();
 void removeAll();
 void purgeUser(long long userId);
 void purgeSecrets();

@@ -864,7 +864,9 @@ Result<InstallReport, InstallFailure> PluginManager::install(
 	} else {
 		auto &record = existing->second;
 		stopPlugin(record.id);
-		if (!record.previous.empty() && record.previous != record.current) {
+		if (!record.previous.empty()
+			&& record.previous != record.current
+			&& record.previous != report.version) {
 			auto error = std::error_code();
 			fs::remove_all(versionDirectory(record.id, record.previous), error);
 		}
@@ -2351,19 +2353,31 @@ void PluginManager::noteFailure(
 	_notBefore[key] = time + (int64_t(1000) << (streak - 1));
 
 	if (record.pendingUpdate && !record.previous.empty()) {
-		stopPlugin(record.id);
-		auto error = std::error_code();
-		fs::remove_all(versionDirectory(record.id, record.current), error);
-		record.current = record.previous;
-		record.archiveHash = record.previousArchiveHash;
-		record.previous.clear();
-		record.previousArchiveHash.clear();
-		record.pendingUpdate = false;
-		record.failures.clear();
-		_streak.erase(key);
-		_notBefore.erase(key);
-		addLog(record, "rolled back to " + record.current);
-	} else if (int(record.failures.size()) >= _config.maxFailures) {
+		const auto previous = openInstalled(
+			record.id,
+			record.previous,
+			record.previousArchiveHash);
+		if (previous.ok()) {
+			stopPlugin(record.id);
+			auto error = std::error_code();
+			fs::remove_all(versionDirectory(record.id, record.current), error);
+			record.current = record.previous;
+			record.archiveHash = record.previousArchiveHash;
+			record.name = previous.value().manifest.name.get("default");
+			record.publisher = previous.value().publisher;
+			record.previous.clear();
+			record.previousArchiveHash.clear();
+			record.pendingUpdate = false;
+			record.failures.clear();
+			_streak.erase(key);
+			_notBefore.erase(key);
+			addLog(record, "rolled back to " + record.current);
+			saveState();
+			return;
+		}
+		addLog(record, "could not roll back: " + previous.error());
+	}
+	if (int(record.failures.size()) >= _config.maxFailures) {
 		record.enabled = false;
 		record.disabledReason = "stopped after repeated failures: " + why;
 		stopPlugin(record.id);

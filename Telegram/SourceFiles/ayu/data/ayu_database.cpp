@@ -262,6 +262,8 @@ namespace {
 
 std::recursive_mutex DatabaseMutex;
 std::atomic<bool> DatabaseReady = false;
+std::mutex RetentionMutex;
+std::atomic<bool> StoppingRetention = false;
 std::atomic<int> PurgeDays = 0;
 bool FinishLegacyMigrationPending = false;
 
@@ -1160,6 +1162,10 @@ void purgeOlderThan(int days) {
 	PurgeDays = days;
 	const auto files = DeleteSavedFiles();
 	crl::async([=] {
+		const auto retention = std::lock_guard(RetentionMutex);
+		if (StoppingRetention) {
+			return;
+		}
 		const auto cutoff = int(base::unixtime::now() - int64(days) * 86400);
 		const auto chunk = QString::number(kPurgeChunk);
 		auto removed = 0;
@@ -1693,9 +1699,15 @@ void flush() {
 }
 
 void finish() {
+	StoppingRetention = true;
 	QueueTimer = nullptr;
 	PurgeTimer = nullptr;
+	{
+		// Retention can enqueue backup deletions after its last database write.
+		const auto retention = std::lock_guard(RetentionMutex);
+	}
 	flush();
+	FreshDatabaseBackup::finish();
 	if (DatabaseReady) {
 		touchDirtyMarker(false);
 	}

@@ -272,6 +272,9 @@ void TestInstallPolicy() {
 	InstallOptions downgrade;
 	downgrade.allowDowngrade = true;
 	CHECK(manager.install(CounterArchive("com.example.policy", "1.0.0", 1), downgrade).ok());
+	CHECK(manager.install(CounterArchive("com.example.policy", "1.2.0", 1)).ok());
+	CHECK(manager.install(CounterArchive("com.example.policy", "1.0.0", 1), downgrade).ok());
+	CHECK(manager.grant("com.example.policy", "A", Everything()));
 	const auto stranger = manager.install(CounterArchive("com.example.policy", "1.2.0", 2));
 	CHECK(!stranger.ok() && stranger.error().error == InstallError::PublisherChanged);
 	InstallOptions trust;
@@ -349,13 +352,25 @@ void TestUpdatesAndRollback() {
 	CHECK(!fs::exists(lab.root / "plugins" / id / "1.0.0"));
 	CHECK(lab.stored(id, "A", "count")->asInt() == 2);
 
-	const auto broken = manager.install(WatArchive(id, "1.2.0", CrashOnInit()));
+	const auto working = manager.list().front();
+	auto brokenManifest = Document(id, "1.2.0");
+	Set(brokenManifest, "name", Text("Broken update"));
+	const auto newPublisher = Seed(2);
+	const auto archive = Build(
+		brokenManifest,
+		{ { "plugin.wasm", wat::Wasm(CrashOnInit()) } },
+		&newPublisher).archive;
+	auto options = InstallOptions();
+	options.acceptNewPublisher = true;
+	const auto broken = manager.install(archive, options);
 	CHECK(broken.ok());
 	CHECK(manager.list()[0].version == "1.2.0");
 	const auto failed = manager.dispatchAndWait("A", Event());
 	CHECK(failed.delivered == 0);
 	CHECK(manager.list()[0].version == "1.1.0");
 	CHECK(!manager.list()[0].pendingUpdate);
+	CHECK(manager.list()[0].name == working.name);
+	CHECK(manager.list()[0].publisher == working.publisher);
 	auto rolled = false;
 	for (const auto &line : manager.log(id)) {
 		rolled = rolled || line.find("rolled back to 1.1.0") != std::string::npos;

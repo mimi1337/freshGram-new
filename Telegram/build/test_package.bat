@@ -17,7 +17,7 @@ set "SignAppxPath=%HomePath%\..\..\DesktopPrivate\AppxSign.bat"
 set "ResourcesPath=%HomePath%\Resources"
 set "SolutionPath=%HomePath%\.."
 set "ReleasePath=%HomePath%\..\out\Debug"
-set "BinaryName=Telegram"
+set "BinaryName=freshGram"
 
 if exist %ReleasePath%\AppX\ (
   echo Result folder out\Debug\AppX already exists!
@@ -26,11 +26,11 @@ if exist %ReleasePath%\AppX\ (
 
 cd "%HomePath%"
 
-call gyp\refresh.bat
+call configure.bat
 if %errorlevel% neq 0 goto error
 
 cd "%SolutionPath%"
-call ninja -C out/Debug Telegram
+call cmake --build out --config Debug --target Telegram
 if %errorlevel% neq 0 goto error
 
 cd "%HomePath%"
@@ -45,7 +45,8 @@ call :repl "Argument= (ProcessorArchitecture=)&quot;ARCHITECTURE&quot;/ $1&quot;
 makepri new /pr Resources\uwp\AppX\ /cf Resources\uwp\priconfig.xml /mn %ReleasePath%\AppX\AppxManifest.xml /of %ReleasePath%\AppX\resources.pri
 if %errorlevel% neq 0 goto error
 
-xcopy "%ReleasePath%\%BinaryName%.exe" "%ReleasePath%\AppX\"
+xcopy "%ReleasePath%\%BinaryName%.exe" "%ReleasePath%\AppX\" || goto error
+xcopy "%ReleasePath%\StartupTask.exe" "%ReleasePath%\AppX\" || goto error
 
 MakeAppx.exe pack /d "%ReleasePath%\AppX" /l /p ..\out\Debug\%BinaryName%.appx
 if %errorlevel% neq 0 goto error

@@ -116,7 +116,7 @@ private:
 		const MTPVector<MTPChat> &chats,
 		const MTPVector<MTPMessage> &msgs,
 		const MTPVector<MTPUpdate> &other);
-	void stateDone(const MTPupdates_State &state);
+	void stateDone(const MTPupdates_State &state, bool checkSecretCatchUp = true);
 	void setState(int32 pts, int32 date, int32 qts, int32 seq);
 	void channelDifferenceDone(
 		not_null<ChannelData*> channel,

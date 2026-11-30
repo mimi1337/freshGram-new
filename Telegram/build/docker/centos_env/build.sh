@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-cd Telegram
+cd -- "$(dirname -- "$0")/../../.."
 ./configure.sh "$@"
 
 config="${CONFIG:-Release}"
@@ -22,6 +22,7 @@ build() {
 # rebuild, so broken objects are dropped and rebuilt without reading the cache.
 rebuild_broken() {
 	local broken
+	[[ -f ../.github/scripts/drop_broken_objects.py ]] || return 1
 	broken=$(python3 ../.github/scripts/drop_broken_objects.py ../out)
 	[[ -n $broken ]] || return 1
 	while read -r object; do

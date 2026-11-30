@@ -141,8 +141,8 @@ def resource_content(path):
     return data
 
 
-def assemble(builds, destination, toolchain, target, configuration):
-    binary_name = 'Telegram Lite' if target == 'macstore' else 'Telegram'
+def assemble(builds, destination, toolchain, target, configuration, with_updater):
+    binary_name = 'freshGram'
     app_name = binary_name + '.app'
     apps = {arch: folder / app_name for arch, folder in builds.items()}
     swift_runtime = pathlib.Path('Contents/Frameworks')
@@ -192,7 +192,7 @@ def assemble(builds, destination, toolchain, target, configuration):
         info_path.write_bytes(plistlib.dumps(info, sort_keys=False))
         if info['LSMinimumSystemVersion'] != '10.13':
             raise RuntimeError('The universal app lost its 10.13 deployment target.')
-        identifier = 'org.telegram.desktop' if target == 'macstore' else 'com.tdesktop.Telegram'
+        identifier = 'io.github.snowy-fluffy.freshgram'
         if info['CFBundleIdentifier'] != identifier or info['CFBundleExecutable'] != binary_name:
             raise RuntimeError('The app bundle does not match the selected distribution target.')
         resources = ['Contents/MacOS/' + binary_name,
@@ -204,11 +204,13 @@ def assemble(builds, destination, toolchain, target, configuration):
             resources.extend(('Contents/Frameworks/Breakpad.framework/Versions/A/Breakpad',
                 'Contents/Frameworks/Breakpad.framework/Versions/A/Resources/breakpadUtilities.dylib'))
         else:
-            resources.extend(('Contents/Frameworks/Updater', 'Contents/Helpers/crashpad_handler'))
+            resources.append('Contents/Helpers/crashpad_handler')
+        if with_updater:
+            resources.append('Contents/Frameworks/Updater')
         for relative in resources:
             if not (bundle / relative).is_file():
                 raise RuntimeError('Missing release resource: ' + relative)
-        if target == 'mac':
+        if with_updater:
             merge_binary(lipo, {arch: folder / 'Packer' for arch, folder in builds.items()},
                 temporary / 'Packer', temporary)
         if configuration == 'Debug':
@@ -221,7 +223,7 @@ def assemble(builds, destination, toolchain, target, configuration):
         if result.exists():
             shutil.rmtree(result)
         shutil.move(bundle, result)
-        if target == 'mac':
+        if with_updater:
             shutil.copy2(temporary / 'Packer', destination / 'Packer')
             shutil.copy2(result / 'Contents/Frameworks/Updater', destination / 'Updater')
     print('Universal app ready: ' + str(destination / app_name), flush=True)
@@ -235,12 +237,14 @@ def main():
         default=root.parent / 'Toolchains/CommandLineTools-26.6')
     parser.add_argument('--output', type=pathlib.Path)
     parser.add_argument('--jobs', type=int, default=min(os.cpu_count() or 1, 12))
+    parser.add_argument('--with-updater', action='store_true')
     parser.add_argument('--configure-only', action='store_true')
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
     target = (root / 'Telegram/build/target').read_text().strip()
     if target not in ('mac', 'macstore'):
         raise RuntimeError('Telegram/build/target must contain mac or macstore.')
+    with_updater = args.with_updater and target == 'mac'
     toolchain = args.toolchain.resolve()
     environment, sdk = toolchain_environment(toolchain)
     if args.check:
@@ -256,6 +260,7 @@ def main():
             '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64',
             '-DDESKTOP_APP_MAC_ARCH=' + arch,
             '-DDESKTOP_APP_ENABLE_LTO=ON',
+            '-DDESKTOP_APP_DISABLE_AUTOUPDATE=' + ('OFF' if with_updater else 'ON'),
             '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
         for language, compiler in (('C', 'clang'), ('CXX', 'clang++'),
                 ('OBJC', 'clang'), ('OBJCXX', 'clang++'), ('Swift', 'swiftc')):
@@ -269,7 +274,7 @@ def main():
             run(['cmake', '--build', folder, '--target', 'Telegram', '--parallel', args.jobs],
                 cwd=root, env=environment)
     if not args.configure_only:
-        assemble(builds, destination.resolve(), toolchain, target, args.configuration)
+        assemble(builds, destination.resolve(), toolchain, target, args.configuration, with_updater)
 
 
 if __name__ == '__main__':

@@ -10,13 +10,14 @@
 #include "ui/text/text_entity.h"
 
 class QImage;
-class QWidget;
+
+namespace Core {
+class ScreenshotProtection;
+} // namespace Core
 
 namespace AyuFeatures::StreamerMode {
 
-void apply(bool enabled);
-void hideWidgetWindow(QWidget *widget);
-void showWidgetWindow(QWidget *widget);
+void init(Core::ScreenshotProtection &protection, rpl::lifetime &lifetime);
 
 [[nodiscard]] bool spoilersActive();
 void refresh();

@@ -41,7 +41,9 @@
 #include <map>
 #include <algorithm>
 #include <deque>
+#include <iterator>
 #include <limits>
+#include <list>
 #include <set>
 
 namespace FreshSecret {
@@ -58,6 +60,7 @@ constexpr auto kTypingTimeout = crl::time(6000);
 constexpr auto kTypingSendEvery = crl::time(5000);
 constexpr auto kAutoDownloadLimit = 10 * 1024 * 1024;
 constexpr auto kMaxPending = 2000;
+constexpr auto kMaxResendRange = 101;
 constexpr auto kMaxEarly = 500;
 // Perfect forward secrecy rotation trigger, see
 // https://core.telegram.org/api/end-to-end/pfs : replace the key once it
@@ -139,17 +142,30 @@ enum class DeleteOrigin {
 	Expired,
 };
 
+struct ReceiveBatch;
+using ReceiveBatches = std::list<std::shared_ptr<ReceiveBatch>>;
+
+struct ReceiveBatch {
+	int remaining = 0;
+	int qts = 0;
+	int date = 0;
+	int acknowledge = 0;
+	ReceiveBatches::iterator position = {};
+};
+
 struct PendingEntry {
 	Inbound inbound;
 	int date = 0;
 	std::optional<MTPEncryptedFile> file;
 	int64_t keyFingerprint = 0;
+	std::shared_ptr<ReceiveBatch> batch;
 };
 
 struct EarlyEntry {
 	int date = 0;
 	QByteArray bytes;
 	std::optional<MTPEncryptedFile> file;
+	std::shared_ptr<ReceiveBatch> batch;
 };
 
 struct ReadyPacket {
@@ -159,6 +175,7 @@ struct ReadyPacket {
 	bool parsed = false;
 	Inbound inbound;
 	std::optional<MTPEncryptedFile> file;
+	std::shared_ptr<ReceiveBatch> batch;
 };
 
 [[nodiscard]] ReadyPacket PreparePacket(
@@ -625,6 +642,7 @@ struct Manager::Impl {
 	const not_null<Main::Session*> session;
 	const ID userId;
 	std::map<int, Chat> chats;
+	ReceiveBatches receiveBatches;
 	int openChat = 0;
 	std::set<int> removed;
 	std::set<int> pendingChats;
@@ -771,12 +789,15 @@ struct Manager::Impl {
 	void discard(int chatId);
 	void start(not_null<UserData*> user);
 
-	void handleEncrypted(const MTPEncryptedMessage &message);
+	void handleEncrypted(
+		const MTPEncryptedMessage &message,
+		const std::shared_ptr<ReceiveBatch> &batch);
 	void onEncrypted(
 		int chatId,
 		int date,
 		const QByteArray &bytes,
-		const MTPEncryptedFile *file);
+		const MTPEncryptedFile *file,
+		std::shared_ptr<ReceiveBatch> batch);
 	void process(
 		Chat &chat,
 		const Inbound &inbound,
@@ -862,7 +883,11 @@ struct Manager::Impl {
 
 	void expire();
 	void scheduleExpire();
-	void ackQts(int qts);
+	[[nodiscard]] std::shared_ptr<ReceiveBatch> beginReceive(ReceiveBatch batch);
+	void finishReceive(const std::shared_ptr<ReceiveBatch> &batch);
+	void completeReceive(const std::shared_ptr<ReceiveBatch> &batch);
+	void flushReceived();
+	void dropBuffered(Chat &chat);
 	[[nodiscard]] QString mediaDir(int chatId) const;
 	[[nodiscard]] QString tempDir() const;
 	[[nodiscard]] QString storeFile(
@@ -1007,6 +1032,7 @@ void Manager::Impl::onDiscarded(int chatId, bool historyDeleted) {
 		tr::fresh_SecretNoteEnded(tr::now),
 		base::unixtime::now(),
 		kSpecialEnded);
+	dropBuffered(*chat);
 	notify(chatId);
 }
 
@@ -1025,12 +1051,13 @@ void Manager::Impl::becomeReady(Chat &chat, const Bytes &key) {
 	notify(chat.row.chatId);
 	auto early = std::move(chat.early);
 	chat.early.clear();
-	for (const auto &entry : early) {
+	for (auto &entry : early) {
 		onEncrypted(
 			chat.row.chatId,
 			entry.date,
 			entry.bytes,
-			entry.file ? &*entry.file : nullptr);
+			entry.file ? &*entry.file : nullptr,
+			std::move(entry.batch));
 	}
 }
 
@@ -1174,6 +1201,7 @@ void Manager::Impl::discard(int chatId) {
 	clearOurExchange(*chat);
 	chat->working = false;
 	saveChat(*chat);
+	dropBuffered(*chat);
 	notify(chatId);
 }
 
@@ -1242,15 +1270,23 @@ void Manager::Impl::start(not_null<UserData*> user) {
 	});
 }
 
-void Manager::Impl::handleEncrypted(const MTPEncryptedMessage &message) {
+void Manager::Impl::handleEncrypted(
+		const MTPEncryptedMessage &message,
+		const std::shared_ptr<ReceiveBatch> &batch) {
 	message.match([&](const MTPDencryptedMessage &data) {
 		onEncrypted(
 			data.vchat_id().v,
 			data.vdate().v,
 			data.vbytes().v,
-			&data.vfile());
+			&data.vfile(),
+			batch);
 	}, [&](const MTPDencryptedMessageService &data) {
-		onEncrypted(data.vchat_id().v, data.vdate().v, data.vbytes().v, nullptr);
+		onEncrypted(
+			data.vchat_id().v,
+			data.vdate().v,
+			data.vbytes().v,
+			nullptr,
+			batch);
 	});
 }
 
@@ -1258,7 +1294,9 @@ void Manager::Impl::onEncrypted(
 		int chatId,
 		int date,
 		const QByteArray &bytes,
-		const MTPEncryptedFile *file) {
+		const MTPEncryptedFile *file,
+		std::shared_ptr<ReceiveBatch> batch) {
+	const auto done = gsl::finally([&] { finishReceive(batch); });
 	const auto chat = find(chatId);
 	if (!chat) {
 		return;
@@ -1270,6 +1308,7 @@ void Manager::Impl::onEncrypted(
 			date,
 			bytes,
 			file ? std::make_optional(*file) : std::nullopt,
+			std::move(batch),
 		});
 		return;
 	} else if (chat->row.state != int(ChatState::Ready)) {
@@ -1287,6 +1326,7 @@ void Manager::Impl::onEncrypted(
 	packet.date = date;
 	packet.bytes = bytes;
 	packet.file = file ? std::make_optional(*file) : std::nullopt;
+	packet.batch = std::move(batch);
 	crl::async([=, keys = std::move(keys), packet = std::move(packet)]() mutable {
 		auto prepared = PreparePacket(keys, isCreator, std::move(packet));
 		crl::on_main(owner, [=, prepared = std::move(prepared)]() mutable {
@@ -1300,7 +1340,8 @@ void Manager::Impl::onPrepared(
 		int ticket,
 		ReadyPacket &&packet) {
 	auto chat = find(chatId);
-	if (!chat) {
+	if (!chat || chat->row.state != int(ChatState::Ready)) {
+		finishReceive(packet.batch);
 		return;
 	}
 	chat->ready.emplace(ticket, std::move(packet));
@@ -1318,6 +1359,8 @@ void Manager::Impl::onPrepared(
 }
 
 void Manager::Impl::applyPacket(Chat &chat, ReadyPacket &&packet) {
+	auto batch = std::move(packet.batch);
+	const auto done = gsl::finally([&] { finishReceive(batch); });
 	if (chat.row.state != int(ChatState::Ready)) {
 		return;
 	}
@@ -1362,12 +1405,16 @@ void Manager::Impl::applyPacket(Chat &chat, ReadyPacket &&packet) {
 			|| int(chat.pending.size()) >= kMaxPending) {
 			return;
 		}
-		chat.pending.emplace(outIndex, PendingEntry{
+		const auto added = chat.pending.try_emplace(outIndex, PendingEntry{
 			inbound,
 			packet.date,
 			packet.file,
 			keyFingerprint,
-		});
+			batch,
+		}).second;
+		if (added) {
+			batch.reset();
+		}
 		requestResend(chat, chat.row.myIn, chat.pending.begin()->first - 1);
 		return;
 	}
@@ -1389,13 +1436,18 @@ void Manager::Impl::drainPending(Chat &chat) {
 			entry.date,
 			entry.file ? &*entry.file : nullptr,
 			entry.keyFingerprint);
+		finishReceive(entry.batch);
+	}
+	if (!chat.pending.empty()) {
+		requestResend(chat, chat.row.myIn, chat.pending.begin()->first - 1);
 	}
 }
 
 void Manager::Impl::requestResend(Chat &chat, int fromIndex, int tillIndex) {
-	if (tillIndex < fromIndex || tillIndex <= chat.resendRequestedTill) {
+	if (tillIndex < fromIndex || fromIndex <= chat.resendRequestedTill) {
 		return;
 	}
+	tillIndex = std::min(tillIndex, fromIndex + kMaxResendRange - 1);
 	chat.resendRequestedTill = tillIndex;
 	const auto mine = x(chat);
 	sendService(
@@ -1405,11 +1457,11 @@ void Manager::Impl::requestResend(Chat &chat, int fromIndex, int tillIndex) {
 
 void Manager::Impl::answerResend(Chat &chat, int start, int end) {
 	const auto from = start / 2;
-	const auto till = std::min(end / 2, from + 100);
+	const auto till = std::min(end / 2, from + kMaxResendRange - 1);
 	loadMessages(chat);
 	auto resend = std::vector<MessageData>();
 	for (const auto &message : chat.messages) {
-		if (!message.outgoing || message.seqOut <= 0) {
+		if (!message.outgoing || message.seqOut < 0) {
 			continue;
 		}
 		const auto index = message.seqOut / 2;
@@ -2195,6 +2247,7 @@ void Manager::Impl::sendEncrypted(
 				clearOurExchange(*chat);
 				chat->row.keyData.clear();
 				saveChat(*chat);
+				dropBuffered(*chat);
 				notify(chatId);
 			}
 		}
@@ -2300,7 +2353,7 @@ void Manager::Impl::resumePending() {
 				|| message.special == kSpecialHidden) {
 				continue;
 			}
-			if (message.seqOut <= 0 || message.object.empty()) {
+			if (message.seqOut < 0 || message.object.empty()) {
 				message.state = DeliveryState::Failed;
 				updateMessage(chat, message);
 				continue;
@@ -2776,11 +2829,14 @@ void Manager::Impl::openMessage(int chatId, int64 randomId) {
 		return;
 	}
 	message->opened = true;
-	if (message->ttl > 0) {
+	const auto expires = (message->ttl > 0);
+	if (expires) {
 		startTimer(*chat, *message, base::unixtime::now());
-		sendService(*chat, BuildReadMessages(RandomId(), { randomId }));
 	}
 	updateMessage(*chat, *message);
+	if (expires) {
+		sendService(*chat, BuildReadMessages(RandomId(), { randomId }));
+	}
 }
 
 void Manager::Impl::setTtl(int chatId, int seconds) {
@@ -2865,6 +2921,7 @@ void Manager::Impl::markRead(int chatId) {
 	loadMessages(*chat);
 	auto maxDate = 0;
 	auto changed = false;
+	auto read = std::vector<int64_t>();
 	const auto now = base::unixtime::now();
 	for (auto &message : chat->messages) {
 		if (message.outgoing || message.special) {
@@ -2876,12 +2933,15 @@ void Manager::Impl::markRead(int chatId) {
 			message.opened = true;
 			startTimer(*chat, message, now);
 			if (chat->row.state == int(ChatState::Ready)) {
-				sendService(*chat, BuildReadMessages(RandomId(), { message.randomId }));
+				read.push_back(message.randomId);
 			}
 			++chat->revision;
 			saveMessage(*chat, message);
 			changed = true;
 		}
+	}
+	for (const auto id : read) {
+		sendService(*chat, BuildReadMessages(RandomId(), { id }));
 	}
 	if (chat->row.unread != 0) {
 		chat->row.unread = 0;
@@ -2945,12 +3005,82 @@ void Manager::Impl::scheduleExpire() {
 	expireTimer.callOnce(delay);
 }
 
-void Manager::Impl::ackQts(int qts) {
-	if (qts > 0) {
+std::shared_ptr<ReceiveBatch> Manager::Impl::beginReceive(ReceiveBatch batch) {
+	auto result = std::make_shared<ReceiveBatch>(batch);
+	result->position = receiveBatches.insert(receiveBatches.end(), result);
+	if (!result->remaining) {
+		completeReceive(result);
+	} else {
+		flushReceived();
+	}
+	return result;
+}
+
+void Manager::Impl::finishReceive(const std::shared_ptr<ReceiveBatch> &batch) {
+	if (batch && !--batch->remaining) {
+		completeReceive(batch);
+	}
+}
+
+void Manager::Impl::completeReceive(const std::shared_ptr<ReceiveBatch> &batch) {
+	const auto merge = [](ReceiveBatch &into, const ReceiveBatch &from) {
+		into.qts = std::max(into.qts, from.qts);
+		into.date = std::max(into.date, from.date);
+		into.acknowledge = std::max(into.acknowledge, from.acknowledge);
+	};
+	const auto position = batch->position;
+	const auto next = std::next(position);
+	if (next != receiveBatches.end() && !(*next)->remaining) {
+		merge(*batch, **next);
+		receiveBatches.erase(next);
+	}
+	if (position != receiveBatches.begin()) {
+		const auto previous = std::prev(position);
+		if (!(*previous)->remaining) {
+			merge(**previous, *batch);
+			receiveBatches.erase(position);
+		}
+	}
+	flushReceived();
+}
+
+void Manager::Impl::flushReceived() {
+	// A later completion cannot acknowledge packets still buffered in the queue.
+	if (receiveBatches.empty() || receiveBatches.front()->remaining) {
+		return;
+	}
+	const auto batch = receiveBatches.front();
+	auto state = LoadState(session);
+	const auto qts = std::max(state.qts, batch->qts);
+	const auto date = std::max(state.date, batch->date);
+	if (qts > state.qts || date > state.date) {
+		SaveState(session, qts, date);
+		state = LoadState(session);
+		if (state.qts < qts || state.date < date) {
+			return;
+		}
+	}
+	receiveBatches.pop_front();
+	if (batch->acknowledge > 0) {
 		session->api().request(MTPmessages_ReceivedQueue(
-			MTP_int(qts)
+			MTP_int(batch->acknowledge)
 		)).send();
 	}
+}
+
+void Manager::Impl::dropBuffered(Chat &chat) {
+	for (const auto &entry : chat.early) {
+		finishReceive(entry.batch);
+	}
+	chat.early.clear();
+	for (const auto &[index, entry] : chat.pending) {
+		finishReceive(entry.batch);
+	}
+	chat.pending.clear();
+	for (const auto &[ticket, packet] : chat.ready) {
+		finishReceive(packet.batch);
+	}
+	chat.ready.clear();
 }
 
 Manager::Manager(not_null<Main::Session*> session)
@@ -2965,13 +3095,23 @@ Manager::~Manager() = default;
 
 void Manager::handleUpdate(const MTPUpdate &update) {
 	switch (update.type()) {
-	case mtpc_updateEncryption:
-		_impl->applyChat(update.c_updateEncryption().vchat());
-		break;
+	case mtpc_updateEncryption: {
+		const auto &data = update.c_updateEncryption();
+		_impl->applyChat(data.vchat());
+		NoteDate(_impl->session, data.vdate().v);
+	} break;
 	case mtpc_updateNewEncryptedMessage: {
 		const auto &data = update.c_updateNewEncryptedMessage();
-		_impl->handleEncrypted(data.vmessage());
-		_impl->ackQts(data.vqts().v);
+		const auto date = data.vmessage().match([](const auto &message) {
+			return message.vdate().v;
+		});
+		const auto batch = _impl->beginReceive({
+			.remaining = 1,
+			.qts = data.vqts().v,
+			.date = date,
+			.acknowledge = data.vqts().v,
+		});
+		_impl->handleEncrypted(data.vmessage(), batch);
 	} break;
 	case mtpc_updateEncryptedChatTyping: {
 		const auto &data = update.c_updateEncryptedChatTyping();
@@ -3015,13 +3155,22 @@ void Manager::handleUpdate(const MTPUpdate &update) {
 
 void Manager::handleDifference(
 		const QVector<MTPEncryptedMessage> &messages,
-		int qts) {
+		int qts,
+		int date) {
+	const auto batch = _impl->beginReceive({
+		.remaining = int(messages.size()),
+		.qts = qts,
+		.date = date,
+		.acknowledge = messages.isEmpty() ? 0 : qts,
+	});
 	for (const auto &message : messages) {
-		_impl->handleEncrypted(message);
+		_impl->handleEncrypted(message, batch);
 	}
-	if (!messages.isEmpty()) {
-		_impl->ackQts(qts);
-	}
+}
+
+bool Manager::flushReceiveCheckpoint() {
+	_impl->flushReceived();
+	return _impl->receiveBatches.empty();
 }
 
 ChatInfo Manager::Impl::makeInfo(const Chat &chat, bool withKey) const {
@@ -3169,6 +3318,8 @@ void Manager::remove(int chatId) {
 	}
 	if (chat->row.state != int(ChatState::Discarded)) {
 		_impl->discard(chatId);
+	} else {
+		_impl->dropBuffered(*chat);
 	}
 	AyuDatabase::removeSecretChat(_impl->userId, chatId);
 	_impl->forgetChat(chatId);
@@ -3306,7 +3457,10 @@ std::map<Main::Session*, std::unique_ptr<DateState>> DateStates;
 		std::make_unique<DateState>()).first->second;
 	state.timer.setCallback([=] {
 		const auto j = DateStates.find(raw);
-		if (j == DateStates.end() || j->second->hold || !j->second->pending) {
+		if (j == DateStates.end()
+			|| j->second->hold
+			|| !Get(raw).flushReceiveCheckpoint()
+			|| !j->second->pending) {
 			return;
 		}
 		const auto date = base::take(j->second->pending);
@@ -3326,7 +3480,7 @@ CatchUp CatchUpRange(
 		int serverDate) {
 	auto &state = DateStateFor(session);
 	const auto stored = LoadState(session);
-	if (!stored.qts) {
+	if (!stored.qts && !stored.date) {
 		SaveState(session, serverQts, serverDate);
 		state.hold = false;
 		state.pending = 0;

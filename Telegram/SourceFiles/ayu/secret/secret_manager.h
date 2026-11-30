@@ -67,7 +67,9 @@ public:
 	void handleUpdate(const MTPUpdate &update);
 	void handleDifference(
 		const QVector<MTPEncryptedMessage> &messages,
-		int qts);
+		int qts,
+		int date);
+	[[nodiscard]] bool flushReceiveCheckpoint();
 
 	[[nodiscard]] std::vector<ChatInfo> chats() const;
 	[[nodiscard]] std::optional<ChatInfo> chat(

@@ -240,7 +240,7 @@ struct Service {
 		return std::nullopt;
 	}
 	config.environment.app = *app;
-	config.environment.apiLevel = 8;
+	config.environment.apiLevel = int(fgpl::api::kVersion);
 	if (!Platform::TrayIconSupported()) {
 		config.environment.features.erase("menu.tray");
 	}

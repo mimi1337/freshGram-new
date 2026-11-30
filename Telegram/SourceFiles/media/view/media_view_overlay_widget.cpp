@@ -6,9 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_overlay_widget.h"
+#include "ayu/features/streamer_mode/streamer_mode.h"
 
 #include "apiwrap.h"
-#include "ayu/features/streamer_mode/streamer_mode.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
@@ -136,13 +136,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <kurlmimedata.h>
 
-#include "ayu/ayu_settings.h"
 #include "ayu/features/recognition/recognition_models.h"
 #include "ayu/features/recognition/text_recognition.h"
 #include "ayu/ui/boxes/recognition_models_box.h"
 #include "ayu/ui/components/recognition_picker.h"
 #include "ayu/ayu_state.h"
-#include "ayu/features/streamer_mode/streamer_mode.h"
 
 
 namespace Media {
@@ -4561,12 +4559,6 @@ void OverlayWidget::activate() {
 	setFocus();
 	QApplication::setActiveWindow(_window);
 	setFocus();
-
-	if (AyuSettings::getInstance().streamerMode()) {
-		AyuFeatures::StreamerMode::hideWidgetWindow(_window);
-	} else {
-		AyuFeatures::StreamerMode::showWidgetWindow(_window);
-	}
 }
 
 void OverlayWidget::show(OpenRequest request) {

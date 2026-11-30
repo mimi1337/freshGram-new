@@ -482,18 +482,20 @@ void Updates::channelDifferenceFail(
 	failDifferenceStartTimerFor(channel);
 }
 
-void Updates::stateDone(const MTPupdates_State &state) {
+void Updates::stateDone(
+		const MTPupdates_State &state,
+		bool checkSecretCatchUp) {
 	const auto &d = state.c_updates_state();
 	setState(d.vpts().v, d.vdate().v, d.vqts().v, d.vseq().v);
 
 	auto secretMissed = false;
-	if (FreshSecret::Enabled()) {
+	if (checkSecretCatchUp && FreshSecret::Enabled()) {
 		const auto range = FreshSecret::CatchUpRange(
 			&session(),
 			d.vqts().v,
 			d.vdate().v);
 		if (range.missed) {
-			if (range.qts > 0 && range.qts < _updatesQts) {
+			if (range.qts < _updatesQts) {
 				_updatesQts = range.qts;
 			}
 			if (range.date > 0 && range.date < _updatesDate) {
@@ -523,7 +525,10 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		const auto &d = result.c_updates_differenceEmpty();
 		setState(_ptsWaiter.current(), d.vdate().v, _updatesQts, d.vseq().v);
 		if (FreshSecret::Enabled()) {
-			FreshSecret::SaveState(&session(), _updatesQts, d.vdate().v);
+			FreshSecret::Get(&session()).handleDifference(
+				{},
+				_updatesQts,
+				d.vdate().v);
 			FreshSecret::CatchUpFinished(&session());
 		}
 
@@ -540,8 +545,8 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		if (FreshSecret::Enabled()) {
 			FreshSecret::Get(&session()).handleDifference(
 				d.vnew_encrypted_messages().v,
-				s.vqts().v);
-			FreshSecret::SaveState(&session(), s.vqts().v, s.vdate().v);
+				s.vqts().v,
+				s.vdate().v);
 		}
 		setState(s.vpts().v, s.vdate().v, s.vqts().v, s.vseq().v);
 
@@ -557,16 +562,14 @@ void Updates::differenceDone(const MTPupdates_Difference &result) {
 		feedDifference(d.vusers(), d.vchats(), d.vnew_messages(), d.vother_updates());
 
 		if (FreshSecret::Enabled()) {
+			const auto &state = d.vstate().c_updates_state();
 			FreshSecret::Get(&session()).handleDifference(
 				d.vnew_encrypted_messages().v,
-				d.vstate().c_updates_state().vqts().v);
-			FreshSecret::SaveState(
-				&session(),
-				d.vstate().c_updates_state().vqts().v,
-				d.vstate().c_updates_state().vdate().v);
+				state.vqts().v,
+				state.vdate().v);
 			FreshSecret::CatchUpFinished(&session());
 		}
-		stateDone(d.vstate());
+		stateDone(d.vstate(), false);
 	} break;
 	case mtpc_updates_differenceTooLong: {
 		LOG(("API Error: updates.differenceTooLong is not supported by freshGram!"));
@@ -2269,16 +2272,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 			FreshSecret::Get(&session()).handleUpdate(update);
 			if (update.type() == mtpc_updateNewEncryptedMessage) {
 				const auto &data = update.c_updateNewEncryptedMessage();
-				const auto date = data.vmessage().match([](const auto &message) {
-					return message.vdate().v;
-				});
-				FreshSecret::SaveState(&session(), data.vqts().v, date);
 				setState(0, 0, data.vqts().v, 0);
-			} else if (update.type() == mtpc_updateEncryption) {
-				FreshSecret::SaveState(
-					&session(),
-					FreshSecret::LoadState(&session()).qts,
-					update.c_updateEncryption().vdate().v);
 			}
 		}
 	} break;

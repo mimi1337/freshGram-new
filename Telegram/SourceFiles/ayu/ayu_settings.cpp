@@ -1946,7 +1946,6 @@ void AyuSettings::setSingleCornerRadius(bool val) {
 void AyuSettings::setStreamerMode(bool val) {
 	if (_streamerMode.current() == val) return;
 	_streamerMode = val;
-	AyuFeatures::StreamerMode::apply(val);
 	AyuFeatures::StreamerMode::refresh();
 	repaintApp();
 	save();
@@ -1955,7 +1954,6 @@ void AyuSettings::setStreamerMode(bool val) {
 void AyuSettings::setStreamerHideWholeWindow(bool val) {
 	if (_streamerHideWholeWindow.current() == val) return;
 	_streamerHideWholeWindow = val;
-	AyuFeatures::StreamerMode::apply(_streamerMode.current());
 	save();
 }
 

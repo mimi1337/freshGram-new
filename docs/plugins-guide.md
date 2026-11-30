@@ -111,6 +111,8 @@ freshgram.run()
 
 Для сетевых запросов и других долгих операций используйте `from freshgram import aio` и `async def` в обработчиках. В одном плагине могут одновременно ожидать ответа до **32** корутин/вызовов. Обычный `asyncio` не используется — цикл событий встроен в `freshgram`:
 
+Для примера ниже добавьте команду `weather` в `contributes.commands` и разрешение `net.https` в `permissions.required`.
+
 ```python
 import freshgram
 from freshgram import aio
@@ -119,7 +121,7 @@ from freshgram import aio
 @freshgram.on_command("weather")
 async def weather(event):
     response = await aio.net.get("https://example.org/weather")
-    await aio.ui.toast(response["text"][:100])
+    await aio.ui.toast(response.text()[:100])
 
 
 freshgram.run()

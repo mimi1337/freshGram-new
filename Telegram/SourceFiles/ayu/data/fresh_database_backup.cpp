@@ -38,6 +38,7 @@ std::atomic<int> KeepCount = 5;
 std::atomic<int> IntervalHours = 6;
 std::unique_ptr<base::Timer> PeriodicTimer;
 std::atomic<bool> KeepRichest = true;
+std::mutex PurgeMutex;
 std::mutex PendingMutex;
 QStringList PendingStatements;
 std::atomic<bool> PurgeScheduled = false;
@@ -376,6 +377,7 @@ void Rewrite(const QStringList &statements, bool removeUnreadable) {
 }
 
 void RunPendingPurge() {
+	const auto purge = std::lock_guard(PurgeMutex);
 	auto statements = QStringList();
 	{
 		const auto lock = std::lock_guard(PendingMutex);
@@ -437,11 +439,14 @@ void purgeLater(const QStringList &statements) {
 	{
 		const auto lock = std::lock_guard(PendingMutex);
 		PendingStatements += statements;
-	}
-	if (PurgeScheduled.exchange(true)) {
-		return;
+		if (PurgeScheduled.exchange(true)) {
+			return;
+		}
 	}
 	crl::on_main([] {
+		if (!PurgeScheduled) {
+			return;
+		}
 		if (!PurgeTimer) {
 			PurgeTimer = std::make_unique<base::Timer>([] {
 				crl::async(RunPendingPurge);
@@ -449,6 +454,12 @@ void purgeLater(const QStringList &statements) {
 		}
 		PurgeTimer->callOnce(kPurgeDelay);
 	});
+}
+
+void finish() {
+	PeriodicTimer = nullptr;
+	PurgeTimer = nullptr;
+	RunPendingPurge();
 }
 
 QStringList OfMessage(
