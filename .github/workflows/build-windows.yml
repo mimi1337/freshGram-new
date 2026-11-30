@@ -1,0 +1,48 @@
+name: Build freshGram (Windows x64)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-windows.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: freshGram
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Prepare and build
+        shell: cmd
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44
+          if errorlevel 1 exit /b 1
+          mkdir ThirdParty
+          mkdir Libraries
+          call freshGram\Telegram\build\prepare\win.bat silent
+          if errorlevel 1 exit /b 1
+          cd freshGram\Telegram
+          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%
+          if errorlevel 1 exit /b 1
+          cd ..
+          cmake --build out --config Release --target Telegram --parallel 2
+          if errorlevel 1 exit /b 1
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: freshGram-Windows-x64
+          path: |
+            freshGram/out/Release/freshGram.exe
+            freshGram/out/Release/Telegram.exe
+          if-no-files-found: error
