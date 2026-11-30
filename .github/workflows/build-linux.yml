@@ -1,0 +1,80 @@
+name: Build freshGram (Linux / Docker)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout sources and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Generate Dockerfile
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jinja2
+          DEBUG=1 LTO=0 JOBS=4 \
+            "$RUNNER_TEMP/venv/bin/python" Telegram/build/docker/centos_env/gen_dockerfile.py \
+            > "$RUNNER_TEMP/Dockerfile"
+          mkdir -p "$RUNNER_TEMP/ctx" "$RUNNER_TEMP/ccache"
+
+      - name: Build toolchain image
+        run: |
+          docker buildx create --name td-builder --driver docker-container --use
+          docker buildx inspect --bootstrap
+          docker buildx build \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            --load \
+            -f "$RUNNER_TEMP/Dockerfile" \
+            -t tdesktop:centos_env \
+            "$RUNNER_TEMP/ctx"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-debug-${{ github.sha }}
+          restore-keys: ccache-linux-debug-
+
+      - name: Configure
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
+            -v "$RUNNER_TEMP/ccache:/var/cache/ccache" \
+            -w /usr/src/tdesktop \
+            tdesktop:centos_env \
+            bash -lc "cd Telegram && ./configure.sh debug -DTDESKTOP_API_ID=$API_ID -DTDESKTOP_API_HASH=$API_HASH"
+
+      - name: Build Telegram
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
+            -v "$RUNNER_TEMP/ccache:/var/cache/ccache" \
+            -w /usr/src/tdesktop \
+            tdesktop:centos_env \
+            bash -lc "cmake --build out --config Debug --target Telegram"
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: Telegram-Debug-Linux
+          path: out/Debug/Telegram
+          if-no-files-found: error
