@@ -15,7 +15,6 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/freshgram-build-env
-  IMAGE_REV: ${{ hashFiles('Telegram/build/docker/centos_env/Dockerfile', 'Telegram/build/docker/centos_env/gen_dockerfile.py') }}
   # The repository cache is capped at 10 GB, so the ccache is kept small.
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
@@ -25,11 +24,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
 
+    outputs:
+      revision: ${{ steps.revision.outputs.value }}
+
     steps:
       - name: Checkout sources
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      - name: Resolve the environment revision
+        id: revision
+        run: |
+          value="${{ hashFiles('Telegram/build/docker/centos_env/Dockerfile', 'Telegram/build/docker/centos_env/gen_dockerfile.py') }}"
+          echo "value=$value" >> "$GITHUB_OUTPUT"
+          echo "environment revision: $value"
 
       - name: Free disk space
         run: |
@@ -65,7 +74,7 @@ jobs:
             --cache-from "type=registry,ref=$cache:centos_env" \
             --cache-to "type=registry,ref=$cache:centos_env,mode=max" \
             --tag "$IMAGE:latest" \
-            --tag "$IMAGE:deps-$IMAGE_REV" \
+            --tag "$IMAGE:deps-${{ steps.revision.outputs.value }}" \
             --push \
             "$RUNNER_TEMP"
 
@@ -97,7 +106,7 @@ jobs:
       - name: Pull the build environment
         run: |
           mkdir -p "$CCACHE_DIR"
-          source_image="$IMAGE:deps-$IMAGE_REV"
+          source_image="$IMAGE:deps-${{ needs.docker.outputs.revision }}"
           if ! docker pull "$source_image"; then
             source_image="$IMAGE:latest"
             docker pull "$source_image"
