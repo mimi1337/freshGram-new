@@ -4,12 +4,76 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
-  pull_request:
+
+concurrency:
+  group: build-linux-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/freshgram-build-env
+  IMAGE_REV: ${{ hashFiles('Telegram/build/docker/centos_env/Dockerfile', 'Telegram/build/docker/centos_env/gen_dockerfile.py') }}
+  # The repository cache is capped at 10 GB, so the ccache is kept small.
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
 
 jobs:
-  build:
+  docker:
+    name: Build environment image
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 355
+
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Generate Dockerfile
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet jinja2
+          # gen_dockerfile.py treats any non-empty value as true, so "LTO=0"
+          # used to turn LTO on. Leave LTO empty to keep it disabled.
+          DEBUG=1 LTO= JOBS=4 \
+            "$RUNNER_TEMP/venv/bin/python" Telegram/build/docker/centos_env/gen_dockerfile.py \
+            > "$RUNNER_TEMP/Dockerfile"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          cache="ghcr.io/$owner/freshgram-build-cache"
+          docker buildx build \
+            --file "$RUNNER_TEMP/Dockerfile" \
+            --cache-from "type=registry,ref=$cache:centos_env" \
+            --cache-to "type=registry,ref=$cache:centos_env,mode=max" \
+            --tag "$IMAGE:latest" \
+            --tag "$IMAGE:deps-$IMAGE_REV" \
+            --push \
+            "$RUNNER_TEMP"
+
+  build:
+    name: Build freshGram
+    needs: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
 
     steps:
       - name: Checkout sources and submodules
@@ -23,54 +87,170 @@ jobs:
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
           df -h
 
-      - name: Generate Dockerfile
-        run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet jinja2
-          DEBUG=1 LTO=0 JOBS=4 \
-            "$RUNNER_TEMP/venv/bin/python" Telegram/build/docker/centos_env/gen_dockerfile.py \
-            > "$RUNNER_TEMP/Dockerfile"
-          mkdir -p "$RUNNER_TEMP/ctx" "$RUNNER_TEMP/ccache"
-
-      - name: Build toolchain image
-        run: |
-          docker buildx create --name td-builder --driver docker-container --use
-          docker buildx inspect --bootstrap
-          docker buildx build \
-            --cache-from type=gha \
-            --cache-to type=gha,mode=max \
-            --load \
-            -f "$RUNNER_TEMP/Dockerfile" \
-            -t tdesktop:centos_env \
-            "$RUNNER_TEMP/ctx"
-
-      - name: Restore ccache
-        uses: actions/cache@v4
+      - name: Log in to the registry
+        uses: docker/login-action@v3
         with:
-          path: ${{ runner.temp }}/ccache
-          key: ccache-linux-debug-${{ github.sha }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the build environment
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          source_image="$IMAGE:deps-$IMAGE_REV"
+          if ! docker pull "$source_image"; then
+            source_image="$IMAGE:latest"
+            docker pull "$source_image"
+          fi
+          docker tag "$source_image" tdesktop:centos_env
+
+      - name: Restore compiler cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-debug-${{ github.run_id }}
           restore-keys: ccache-linux-debug-
 
       - name: Configure
         env:
           API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
           API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
         run: |
+          # Run as the checkout owner: the image user is uid 1000 while the
+          # workspace belongs to the runner user, so a plain run cannot write
+          # into out/ and Configure fails right away.
+          mkdir -p "$CCACHE_DIR"
           docker run --rm \
+            --cpus=1.9 \
+            -u "$(id -u)" \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
-            -v "$RUNNER_TEMP/ccache:/var/cache/ccache" \
-            -w /usr/src/tdesktop \
+            -v "$CCACHE_DIR:/var/cache/ccache" \
+            -e CCACHE_MAXSIZE=3G \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            -w /usr/src/tdesktop/Telegram \
             tdesktop:centos_env \
-            bash -lc "cd Telegram && ./configure.sh debug -DTDESKTOP_API_ID=$API_ID -DTDESKTOP_API_HASH=$API_HASH"
+            env -u CCACHE_DISABLE nice -n 10 ./configure.sh debug \
+            -D TDESKTOP_API_ID="$API_ID" \
+            -D TDESKTOP_API_HASH="$API_HASH" \
+            -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1
 
-      - name: Build freshGram
+      - name: Build, part 1
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
         run: |
+          mkdir -p "$CCACHE_DIR"
           docker run --rm \
+            --cpus=1.9 \
+            -u "$(id -u)" \
             -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
-            -v "$RUNNER_TEMP/ccache:/var/cache/ccache" \
-            -w /usr/src/tdesktop \
+            -v "$CCACHE_DIR:/var/cache/ccache" \
+            -e CONFIG=Debug \
+            -e KEEP_GOING=1 \
+            -e CMAKE_BUILD_PARALLEL_LEVEL=2 \
+            -e CCACHE_MAXSIZE=3G \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            -e BUILD_TIMEOUT=50m \
             tdesktop:centos_env \
-            bash -lc "cmake --build out --config Debug --target Telegram"
+            env -u CCACHE_DISABLE nice -n 10 /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            debug \
+            -D TDESKTOP_API_ID="$API_ID" \
+            -D TDESKTOP_API_HASH="$API_HASH" \
+            -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee build.log || true
+
+      - name: Save compiler cache, part 1
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-debug-${{ github.run_id }}-part1
+
+      - name: Build, part 2
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          docker run --rm \
+            --cpus=1.9 \
+            -u "$(id -u)" \
+            -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
+            -v "$CCACHE_DIR:/var/cache/ccache" \
+            -e CONFIG=Debug \
+            -e KEEP_GOING=1 \
+            -e CMAKE_BUILD_PARALLEL_LEVEL=2 \
+            -e CCACHE_MAXSIZE=3G \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            -e BUILD_TIMEOUT=50m \
+            tdesktop:centos_env \
+            env -u CCACHE_DISABLE nice -n 10 /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            debug \
+            -D TDESKTOP_API_ID="$API_ID" \
+            -D TDESKTOP_API_HASH="$API_HASH" \
+            -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log || true
+
+      - name: Save compiler cache, part 2
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-debug-${{ github.run_id }}-part2
+
+      - name: Build, part 3
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          docker run --rm \
+            --cpus=1.9 \
+            -u "$(id -u)" \
+            -v "$GITHUB_WORKSPACE:/usr/src/tdesktop" \
+            -v "$CCACHE_DIR:/var/cache/ccache" \
+            -e CONFIG=Debug \
+            -e KEEP_GOING=1 \
+            -e CMAKE_BUILD_PARALLEL_LEVEL=2 \
+            -e CCACHE_MAXSIZE=3G \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros \
+            -e BUILD_TIMEOUT=50m \
+            tdesktop:centos_env \
+            env -u CCACHE_DISABLE nice -n 10 /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            debug \
+            -D TDESKTOP_API_ID="$API_ID" \
+            -D TDESKTOP_API_HASH="$API_HASH" \
+            -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log || true
+
+      - name: Save compiler cache, part 3
+        if: always() && steps.ccache.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-linux-debug-${{ github.run_id }}-part3
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: freshGram-Debug-Linux-build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Upload binary
         uses: actions/upload-artifact@v4

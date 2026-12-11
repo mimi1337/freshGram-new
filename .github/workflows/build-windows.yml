@@ -1,56 +1,167 @@
 name: Build freshGram (Windows x64)
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+concurrency:
+  group: build-windows-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 permissions:
   contents: read
+
+env:
+  BUILD_CONFIG: Release
+
 jobs:
   build:
-    runs-on: windows-2025-vs2026
-    timeout-minutes: 360
+    runs-on: windows-2025
+    timeout-minutes: 355
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout sources and submodules
+        uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 1
           path: freshGram
-      - uses: actions/setup-python@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.10'
-      - name: Install MSVC 14.44 ATL and MFC
-        shell: powershell
+
+      - name: Install ATL and MFC for the 14.44 toolset
+        shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -property installationPath
-          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $p = Start-Process -FilePath $setup -ArgumentList "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL --add Microsoft.VisualStudio.Component.VC.14.44.17.14.MFC --quiet --norestart" -Wait -PassThru
-          if ($p.ExitCode -notin @(0,3010)) { throw "Visual Studio installer exit code: $($p.ExitCode)" }
-          $atl = Get-ChildItem "$vs\VC\Tools\MSVC\14.44*\atlmfc\include\atlbase.h" -ErrorAction SilentlyContinue
-          if (-not $atl) { throw "MSVC 14.44 ATL headers missing" }
-      - name: Prepare and build
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -products * -property installationPath
+          $tools = Join-Path $vs "VC\Tools\MSVC"
+          function Show-Atl {
+            Get-ChildItem $tools | ForEach-Object {
+              "$($_.Name): atlbase.h=$(Test-Path (Join-Path $_.FullName 'atlmfc\include\atlbase.h'))"
+            }
+          }
+          Show-Atl
+          $components = @(
+            'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL',
+            'Microsoft.VisualStudio.Component.VC.14.44.17.14.MFC'
+          )
+          $add = $components | ForEach-Object { '--add', $_ }
+          $process = Start-Process -Wait -PassThru -FilePath "$installer\vs_installer.exe" -ArgumentList (@(
+            "modify", "--installPath", "`"$vs`"") + $add + @(
+            "--quiet", "--norestart", "--noUpdateInstaller"))
+          "Installer exit code: $($process.ExitCode)"
+          Show-Atl
+          $found = Get-ChildItem $tools | Where-Object {
+            $_.Name -like '14.44*' -and (Test-Path (Join-Path $_.FullName 'atlmfc\include\atlbase.h'))
+          }
+          if (-not $found) {
+            Write-Host "::error::ATL for the 14.44 toolset is still missing."
+            exit 1
+          }
+
+      - name: Set up the Visual Studio environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: '14.44'
+
+      - name: Restore libraries
+        id: libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Libraries
+            win64
+            ThirdParty
+          key: windows-libraries-v1-${{ hashFiles('freshGram/Telegram/build/prepare/**', 'freshGram/Telegram/build/qt_version.py') }}-${{ github.run_id }}
+          restore-keys: windows-libraries-v1-${{ hashFiles('freshGram/Telegram/build/prepare/**', 'freshGram/Telegram/build/qt_version.py') }}-
+
+      - name: Prepare libraries
+        id: prepare
+        continue-on-error: true
+        timeout-minutes: 300
+        shell: cmd
+        env:
+          GIT_AUTHOR_NAME: github-actions
+          GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions
+          GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+        run: freshGram\Telegram\build\prepare\win.bat silent
+
+      - name: Save libraries
+        if: always() && steps.libraries.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Libraries
+            win64
+            ThirdParty
+          key: windows-libraries-v1-${{ hashFiles('freshGram/Telegram/build/prepare/**', 'freshGram/Telegram/build/qt_version.py') }}-${{ github.run_id }}
+
+      - name: Stop when libraries are not ready
+        if: steps.prepare.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host "::error::Preparing the libraries failed or did not finish in time, see the Prepare libraries step. The finished part is cached, run the workflow again to continue."
+          exit 1
+
+      - name: Configure
         shell: cmd
         env:
           API_ID: ${{ secrets.TDESKTOP_API_ID || '17349' }}
           API_HASH: ${{ secrets.TDESKTOP_API_HASH || '344583e45741c457fe1862106095a5eb' }}
+          RUNTIME_KEY: ${{ vars.FRESHGRAM_RUNTIME_KEY }}
         run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set "VSROOT=%%i"
-          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44
-          if errorlevel 1 exit /b 1
-          mkdir ThirdParty
-          mkdir Libraries
-          call freshGram\Telegram\build\prepare\win.bat silent
-          if errorlevel 1 exit /b 1
           cd freshGram\Telegram
-          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%
+          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% -D FRESHGRAM_RUNTIME_KEY=%RUNTIME_KEY% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
           if errorlevel 1 exit /b 1
-          cd ..
-          cmake --build out --config Release --target Telegram --parallel 2
-          if errorlevel 1 exit /b 1
+
+      - name: Build
+        id: build
+        continue-on-error: true
+        shell: pwsh
+        run: ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
+
+      - name: Add paging space for the link
+        id: pagefile
+        if: steps.build.outcome == 'failure'
+        continue-on-error: true
+        shell: pwsh
+        run: ./freshGram/.github/scripts/windows-pagefile.ps1
+
+      - name: Link again with more paging space
+        id: relink
+        if: steps.build.outcome == 'failure' && steps.pagefile.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG
+
+      - name: Link again with lld-link
+        id: lld
+        if: steps.build.outcome == 'failure' && steps.relink.outcome != 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $llvm = if ($env:llvmX64) { $env:llvmX64 } else { Join-Path $env:VCINSTALLDIR 'Tools\Llvm\x64\bin' }
+          Write-Host "lld-link: $(Test-Path (Join-Path $llvm 'lld-link.exe')) in $llvm"
+          ./freshGram/.github/scripts/windows-build.ps1 -Configuration $env:BUILD_CONFIG -ExtraArguments @("/p:LinkToolPath=$llvm", '/p:LinkToolExe=lld-link.exe')
+
+      - name: Stop when the build failed
+        if: steps.build.outcome == 'failure' && steps.relink.outcome != 'success' && steps.lld.outcome != 'success'
+        shell: pwsh
+        run: |
+          Write-Host "::error::freshGram.exe was not built: the compile or link failed, see the steps above."
+          exit 1
+
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
         with:
           name: freshGram-Windows-x64
           path: |
             freshGram/out/Release/freshGram.exe
-            freshGram/out/Release/Telegram.exe
+            freshGram/out/Release/Updater.exe
           if-no-files-found: error

@@ -616,7 +616,11 @@ void AyuSettings::save() {
 			{ "shadowBanIds", p["shadowBanIds"] },
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
-			{ "geminiApiKey", p["geminiApiKey"] },
+			// The key may be absent from an older settings file, and
+			// reading a missing value throws and drops the whole vault.
+			{ "geminiApiKey", p.contains("geminiApiKey")
+				? p["geminiApiKey"]
+				: json() },
 		};
 		strip = FreshVault::WriteSealedFile(
 			getAccountsPath(),

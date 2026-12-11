@@ -2,6 +2,8 @@
 Debug/
 Release/
 /ThirdParty/
+/.ccache/
+/build.log
 /Telegram/build/target
 /Telegram/build/ai-machine-tag
 /Telegram/tests/
