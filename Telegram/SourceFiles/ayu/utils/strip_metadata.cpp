@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 
 namespace FreshMetadata {
 namespace {
@@ -281,6 +282,9 @@ void AppendLe32(QByteArray &to, uint32 value) {
 	auto chunks = QByteArray();
 	auto orientation = 1;
 	auto extended = false;
+	// WHY: the position is tracked instead of searched for, so that the bytes
+	// "VP8X" inside a compressed frame cannot be mistaken for the header chunk.
+	auto flags = qsizetype(-1);
 	auto at = qsizetype(12);
 	while (at + 8 <= size) {
 		const auto length = qsizetype(ReadLe32(data + at + 4));
@@ -296,6 +300,7 @@ void AppendLe32(QByteArray &to, uint32 value) {
 			orientation = OrientationOf(payload + skip, length - skip);
 		} else if (memcmp(type, "VP8X", 4) == 0 && length >= 10) {
 			extended = true;
+			flags = chunks.size() + 8;
 			whole[8] = char(uchar(whole[8]) & ~0x0C);
 			chunks.append(whole);
 		} else if (memcmp(type, "XMP ", 4) != 0) {
@@ -312,11 +317,14 @@ void AppendLe32(QByteArray &to, uint32 value) {
 		AppendLe32(chunk, uint32(tiff.size()));
 		chunk.append(tiff);
 		chunks.append(chunk);
-		const auto flags = chunks.indexOf("VP8X") + 8;
 		chunks[flags] = char(uchar(chunks[flags]) | 0x08);
 	}
+	const auto riffSize = 4 + chunks.size();
+	if (riffSize > qsizetype(std::numeric_limits<uint32>::max())) {
+		return std::nullopt;
+	}
 	auto result = QByteArray("RIFF", 4);
-	AppendLe32(result, uint32(4 + chunks.size()));
+	AppendLe32(result, uint32(riffSize));
 	result.append("WEBP", 4);
 	result.append(chunks);
 	return result;
