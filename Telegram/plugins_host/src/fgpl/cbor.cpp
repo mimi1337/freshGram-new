@@ -170,7 +170,9 @@ private:
 		}
 		auto result = Map();
 		result.reserve(size_t(count));
-		auto seen = std::unordered_set<std::string_view>();
+		// WHY: a string_view into an entry dies as soon as the vector grows,
+		// and the following keys would then be compared with freed memory.
+		auto seen = std::unordered_set<std::string>();
 		seen.reserve(size_t(count));
 		for (auto i = uint64_t(0); i != count; ++i) {
 			if (_position >= _data.size()) {
@@ -186,13 +188,14 @@ private:
 			if (!value.ok()) {
 				return value.error();
 			}
-			auto &entry = result.emplace_back(MapEntry{
-				.key = std::move(*key.value().asText()),
-				.value = std::move(value.value()),
-			});
-			if (!seen.insert(entry.key).second) {
+			auto name = std::move(*key.value().asText());
+			if (!seen.insert(name).second) {
 				return Error::DuplicateKey;
 			}
+			result.emplace_back(MapEntry{
+				.key = std::move(name),
+				.value = std::move(value.value()),
+			});
 		}
 		return Value::FromMap(std::move(result));
 	}
