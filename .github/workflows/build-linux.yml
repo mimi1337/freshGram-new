@@ -174,7 +174,10 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee build.log || true
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          echo "::warning title=Build part 1 exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          exit $status
 
       - name: Save compiler cache, part 1
         if: always() && steps.ccache.outcome == 'success'
@@ -209,7 +212,10 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log || true
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
+          status=${PIPESTATUS[0]}
+          echo "::warning title=Build part exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          exit $status
 
       - name: Save compiler cache, part 2
         if: always() && steps.ccache.outcome == 'success'
@@ -244,7 +250,10 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log || true
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
+          status=${PIPESTATUS[0]}
+          echo "::warning title=Build part exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          exit $status
 
       - name: Save compiler cache, part 3
         if: always() && steps.ccache.outcome == 'success'
@@ -265,7 +274,11 @@ jobs:
             ls -la out/Debug/bin 2>/dev/null | head -40
             echo "--- configure cache ---"
             grep -E "CMAKE_BUILD_TYPE|CMAKE_GENERATOR:|CMAKE_CXX_COMPILER:|DESKTOP_APP_DISABLE_AUTOUPDATE|TDESKTOP_API_ID|CMAKE_RUNTIME" out/CMakeCache.txt 2>/dev/null | head -20
+            echo "--- build log tail ---"
+            tail -c 1500 build.log 2>/dev/null
           } 2>&1 | tee -a build.log
+          echo "::warning title=out tree::$(ls -A out 2>/dev/null | tr '\n' ' ' | head -c 250)"
+          echo "::warning title=build log tail::$(tail -c 400 build.log 2>/dev/null | tr '\n' ' ' | head -c 400)"
 
       - name: Upload the build log
         if: always()
