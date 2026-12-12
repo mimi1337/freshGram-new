@@ -407,7 +407,7 @@ bool ParseAction(Reader &r, Inbound &result) {
 			return false;
 		}
 		const auto count = r.readInt();
-		if (count < 0 || size_t(count) * 8 > r.left()) {
+		if (count < 0 || count > 10000 || size_t(count) > r.left() / 8) {
 			return false;
 		}
 		for (auto i = 0; i != count; ++i) {
