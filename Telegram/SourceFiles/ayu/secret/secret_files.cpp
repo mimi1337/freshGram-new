@@ -28,6 +28,11 @@ int32_t FileFingerprint(const Bytes &key, const Bytes &iv) {
 }
 
 Bytes EncryptFile(const Bytes &plain, const Bytes &key, const Bytes &iv) {
+	if (key.size() != 32 || iv.size() != 32) {
+		// WHY: AES_set_encrypt_key and the IV copy below read 32 bytes from
+		// each, so a short key from a malformed packet would read past it.
+		return Bytes();
+	}
 	const auto padded = (plain.size() + 15) & ~size_t(15);
 	auto input = Bytes(padded);
 	std::memcpy(input.data(), plain.data(), plain.size());
