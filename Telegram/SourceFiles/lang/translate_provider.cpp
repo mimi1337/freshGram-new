@@ -84,7 +84,6 @@ std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 	switch (provider) {
 	case TranslationProvider::Google:
 	case TranslationProvider::Yandex:
-	case TranslationProvider::Gemini:
 		return CreateAyuTranslateProvider(session, provider);
 	case TranslationProvider::Native:
 		if (auto native = Platform::CreateTranslateProvider()) {
@@ -128,8 +127,6 @@ QString TranslateProviderName() {
 		return u"Google"_q;
 	case TranslationProvider::Yandex:
 		return u"Yandex"_q;
-	case TranslationProvider::Gemini:
-		return u"Gemini"_q;
 	case TranslationProvider::Native:
 		if (!Platform::IsTranslateProviderAvailable()) {
 			return u"Telegram"_q;

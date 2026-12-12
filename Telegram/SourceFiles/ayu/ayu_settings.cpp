@@ -591,10 +591,6 @@ void AyuSettings::attachVault() {
 				settings._pluginsProxyList = p["pluginsProxyList"].get<
 					std::vector<PluginsProxy>>();
 			}
-			if (p.contains("geminiApiKey")
-				&& p["geminiApiKey"].is_string()) {
-				settings._geminiApiKey = p["geminiApiKey"].get<QString>();
-			}
 		} catch (...) {
 			LOG(("freshGram settings: failed to parse the sealed accounts data"));
 		}
@@ -616,11 +612,6 @@ void AyuSettings::save() {
 			{ "shadowBanIds", p["shadowBanIds"] },
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
-			// The key may be absent from an older settings file, and
-			// reading a missing value throws and drops the whole vault.
-			{ "geminiApiKey", p.contains("geminiApiKey")
-				? p["geminiApiKey"]
-				: json() },
 		};
 		strip = FreshVault::WriteSealedFile(
 			getAccountsPath(),
@@ -731,12 +722,8 @@ void AyuSettings::validate() {
 	validateEnum(_showRepeatMessageInContextMenu, defaults._showRepeatMessageInContextMenu);
 	validateEnum(_showAddFilterInContextMenu, defaults._showAddFilterInContextMenu);
 
-	validateEnum(_translationProvider, defaults._translationProvider, 6);
+	validateEnum(_translationProvider, defaults._translationProvider, 5);
 	validateEnum(_transcriptionProvider, defaults._transcriptionProvider, 2);
-	if (_geminiModel.current().trimmed().isEmpty()) {
-		_geminiModel = defaults._geminiModel.current();
-		modified = true;
-	}
 	if (((_translationProvider.current() == TranslationProvider::Native)
 			&& !Platform::IsTranslateProviderAvailable())
 		|| ((_translationProvider.current() == TranslationProvider::Local)
@@ -1831,42 +1818,6 @@ void AyuSettings::setTranslationPlugin(const QString &id) {
 	save();
 }
 
-void AyuSettings::setGeminiApiKey(const QString &val) {
-	const auto trimmed = val.trimmed();
-	if (_geminiApiKey.current() == trimmed) {
-		return;
-	}
-	_geminiApiKey = trimmed;
-	if (const auto manager = Ayu::Translator::TranslateManager::currentInstance()) {
-		manager->resetCache();
-	}
-	save();
-}
-
-void AyuSettings::setGeminiModel(const QString &val) {
-	const auto trimmed = val.trimmed();
-	if (trimmed.isEmpty() || _geminiModel.current() == trimmed) {
-		return;
-	}
-	_geminiModel = trimmed;
-	if (const auto manager = Ayu::Translator::TranslateManager::currentInstance()) {
-		manager->resetCache();
-	}
-	save();
-}
-
-void AyuSettings::setGeminiSystemPrompt(const QString &val) {
-	const auto trimmed = val.trimmed();
-	if (_geminiSystemPrompt.current() == trimmed) {
-		return;
-	}
-	_geminiSystemPrompt = trimmed;
-	if (const auto manager = Ayu::Translator::TranslateManager::currentInstance()) {
-		manager->resetCache();
-	}
-	save();
-}
-
 void AyuSettings::setTranscriptionPlugin(const QString &id) {
 	if (_transcriptionPlugin.current() != id) {
 		_transcriptionPlugin = id;
@@ -2106,9 +2057,6 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showTranslateButtonInMessageField", s._showTranslateButtonInMessageField.current()},
 		{"translateComposeTo", s._translateComposeTo.current()},
 		{"translationPlugin", s._translationPlugin.current()},
-		{"geminiApiKey", s._geminiApiKey.current()},
-		{"geminiModel", s._geminiModel.current()},
-		{"geminiSystemPrompt", s._geminiSystemPrompt.current()},
 		{"transcriptionPlugin", s._transcriptionPlugin.current()},
 		{"aiPlugin", s._aiPlugin.current()},
 		{"autoTranslateOutgoing", s._autoTranslateOutgoing.current()},
@@ -2309,9 +2257,6 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showTranslateButtonInMessageField = j.value("showTranslateButtonInMessageField", defaults._showTranslateButtonInMessageField.current());
 	s._translateComposeTo = j.value("translateComposeTo", defaults._translateComposeTo.current());
 	s._translationPlugin = j.value("translationPlugin", defaults._translationPlugin.current());
-	s._geminiApiKey = j.value("geminiApiKey", defaults._geminiApiKey.current());
-	s._geminiModel = j.value("geminiModel", defaults._geminiModel.current());
-	s._geminiSystemPrompt = j.value("geminiSystemPrompt", defaults._geminiSystemPrompt.current());
 	s._transcriptionPlugin = j.value("transcriptionPlugin", defaults._transcriptionPlugin.current());
 	s._aiPlugin = j.value("aiPlugin", defaults._aiPlugin.current());
 	s._autoTranslateOutgoing = j.value("autoTranslateOutgoing", defaults._autoTranslateOutgoing.current());

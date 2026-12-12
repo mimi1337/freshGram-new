@@ -81,7 +81,6 @@ enum class TranslationProvider {
 	Native = 3,
 	Local = 4,
 	Plugin = 5,
-	Gemini = 6,
 };
 
 enum class TranscriptionProvider {
@@ -121,7 +120,6 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TranslationProvider, {
 	{TranslationProvider::Native, "native"},
 	{TranslationProvider::Local, "local"},
 	{TranslationProvider::Plugin, "plugin"},
-	{TranslationProvider::Gemini, "gemini"},
 })
 
 NLOHMANN_JSON_SERIALIZE_ENUM(TranscriptionProvider, {
@@ -520,9 +518,6 @@ public:
 	[[nodiscard]] bool roundConfirmation() const { return _roundConfirmation.current(); }
 	[[nodiscard]] TranslationProvider translationProvider() const { return _translationProvider.current(); }
 	[[nodiscard]] const QString &translationPlugin() const { return _translationPlugin.current(); }
-	[[nodiscard]] const QString &geminiApiKey() const { return _geminiApiKey.current(); }
-	[[nodiscard]] const QString &geminiModel() const { return _geminiModel.current(); }
-	[[nodiscard]] const QString &geminiSystemPrompt() const { return _geminiSystemPrompt.current(); }
 	[[nodiscard]] const QString &transcriptionPlugin() const { return _transcriptionPlugin.current(); }
 	[[nodiscard]] const QString &aiPlugin() const { return _aiPlugin.current(); }
 	[[nodiscard]] rpl::producer<QString> aiPluginValue() const { return _aiPlugin.value(); }
@@ -702,9 +697,6 @@ public:
 	void setRoundConfirmation(bool val);
 	void setTranslationProvider(TranslationProvider val);
 	void setTranslationPlugin(const QString &id);
-	void setGeminiApiKey(const QString &val);
-	void setGeminiModel(const QString &val);
-	void setGeminiSystemPrompt(const QString &val);
 	void setTranscriptionPlugin(const QString &id);
 	void setAiPlugin(const QString &id);
 	void setTranscriptionProvider(TranscriptionProvider val);
@@ -941,33 +933,9 @@ public:
 			_translationProvider.changes(),
 			_translationPlugin.changes() | rpl::map([=](const QString &) {
 				return _translationProvider.current();
-			}),
-			_geminiApiKey.changes()
-				| rpl::filter([=] {
-					return _translationProvider.current() == TranslationProvider::Gemini;
-				})
-				| rpl::map([=] {
-					return _translationProvider.current();
-				}),
-			_geminiModel.changes()
-				| rpl::filter([=] {
-					return _translationProvider.current() == TranslationProvider::Gemini;
-				})
-				| rpl::map([=] {
-					return _translationProvider.current();
-				}),
-			_geminiSystemPrompt.changes()
-				| rpl::filter([=] {
-					return _translationProvider.current() == TranslationProvider::Gemini;
-				})
-				| rpl::map([=] {
-					return _translationProvider.current();
-				}));
+			}));
 	}
 	[[nodiscard]] rpl::producer<QString> translationPluginValue() const { return _translationPlugin.value(); }
-	[[nodiscard]] rpl::producer<QString> geminiApiKeyValue() const { return _geminiApiKey.value(); }
-	[[nodiscard]] rpl::producer<QString> geminiModelValue() const { return _geminiModel.value(); }
-	[[nodiscard]] rpl::producer<QString> geminiSystemPromptValue() const { return _geminiSystemPrompt.value(); }
 	[[nodiscard]] rpl::producer<QString> transcriptionPluginValue() const { return _transcriptionPlugin.value(); }
 	[[nodiscard]] rpl::producer<TranscriptionProvider> transcriptionProviderValue() const { return _transcriptionProvider.value(); }
 	[[nodiscard]] rpl::producer<bool> adaptiveCoverColorValue() const { return _adaptiveCoverColor.value(); }
@@ -1165,9 +1133,6 @@ private:
 	rpl::variable<bool> _roundConfirmation = false;
 	rpl::variable<TranslationProvider> _translationProvider = TranslationProvider::Telegram;
 	rpl::variable<QString> _translationPlugin;
-	rpl::variable<QString> _geminiApiKey;
-	rpl::variable<QString> _geminiModel = QStringLiteral("gemini-2.5-flash");
-	rpl::variable<QString> _geminiSystemPrompt;
 	rpl::variable<QString> _transcriptionPlugin;
 	rpl::variable<QString> _aiPlugin;
 	rpl::variable<TranscriptionProvider> _transcriptionProvider = TranscriptionProvider::Telegram;

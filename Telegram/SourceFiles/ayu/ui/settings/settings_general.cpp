@@ -17,7 +17,6 @@
 #include "ayu/features/plugins/plugins_ai.h"
 #include "ayu/features/plugins/plugins_transcribe.h"
 #include "ayu/features/plugins/plugins_translate.h"
-#include "ayu/ui/boxes/gemini_translator_box.h"
 #include "ayu/ui/boxes/recognition_models_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
@@ -49,7 +48,6 @@ namespace {
 void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::lng_translate_settings_subtitle());
 
-	const auto controller = builder.controller();
 	auto *settings = &AyuSettings::getInstance();
 
 	struct Option {
@@ -62,7 +60,6 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			{ TranslationProvider::Telegram, u"Telegram"_q },
 			{ TranslationProvider::Google, u"Google"_q },
 			{ TranslationProvider::Yandex, u"Yandex"_q },
-			{ TranslationProvider::Gemini, u"Gemini"_q },
 		};
 		if (Platform::IsTranslateProviderAvailable()) {
 			result.push_back({
@@ -135,10 +132,6 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 									AyuSettings::getInstance().setTranslationPlugin(option.plugin);
 								} else {
 									AyuSettings::getInstance().setTranslationProvider(option.provider);
-									if ((option.provider == TranslationProvider::Gemini)
-										&& AyuSettings::getInstance().geminiApiKey().trimmed().isEmpty()) {
-										controller->show(Box(AyuUi::GeminiTranslatorBox));
-									}
 								}
 
 								if constexpr (Platform::IsMac()) {
@@ -210,26 +203,6 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 			| rpl::map([=](auto) {
 				return !settings->aiPlugin().isEmpty()
 					|| !FreshPlugins::AiProviders().empty();
-			}),
-	});
-	builder.addButton({
-		.id = u"ayu/geminiSettings"_q,
-		.title = tr::fresh_GeminiSettingsTitle(),
-		.st = &st::settingsButtonNoIcon,
-		.label = rpl::combine(
-			settings->geminiApiKeyValue(),
-			settings->geminiModelValue()
-		) | rpl::map([](const QString &apiKey, const QString &model) {
-			return apiKey.trimmed().isEmpty()
-				? tr::fresh_GeminiNotConfigured(tr::now)
-				: model;
-		}),
-		.onClick = [=] {
-			controller->show(Box(AyuUi::GeminiTranslatorBox));
-		},
-		.shown = settings->translationProviderValue()
-			| rpl::map([](TranslationProvider value) {
-				return value == TranslationProvider::Gemini;
 			}),
 	});
 	if (!FreshRecognition::TextTranslationAvailable()) {

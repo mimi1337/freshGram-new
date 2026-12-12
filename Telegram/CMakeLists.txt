@@ -218,8 +218,6 @@ set(ayugram_files
         ayu/ui/boxes/delete_own_topics_box.h
         ayu/ui/boxes/fake_passcode_box.cpp
         ayu/ui/boxes/fake_passcode_box.h
-        ayu/ui/boxes/gemini_translator_box.cpp
-        ayu/ui/boxes/gemini_translator_box.h
         ayu/ui/boxes/recognition_models_box.cpp
         ayu/ui/components/recognition_picker.cpp
         ayu/ui/components/recognition_picker.h
@@ -379,8 +377,6 @@ set(ayugram_files
         ayu/features/translator/translation_markup.h
         ayu/features/translator/html_parser.cpp
         ayu/features/translator/html_parser.h
-        ayu/features/translator/implementations/gemini.cpp
-        ayu/features/translator/implementations/gemini.h
         ayu/features/translator/implementations/google.cpp
         ayu/features/translator/implementations/google.h
         ayu/features/translator/implementations/yandex.cpp
