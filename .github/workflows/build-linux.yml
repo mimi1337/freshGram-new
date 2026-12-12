@@ -276,12 +276,19 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload binary
+        run: |
+          binary="$(find out -maxdepth 4 -type f -name freshGram -perm -u+x 2>/dev/null | head -1)"
+          if [ -z "$binary" ]; then
+            echo "::error title=No freshGram binary::top of out: $(ls -A out 2>/dev/null | head -c 300)"
+            exit 1
+          fi
+          echo "binary=$binary"
+          cp "$binary" freshGram-linux-debug
+          ls -l freshGram-linux-debug
+
+      - name: Upload the debug binary
         uses: actions/upload-artifact@v5
         with:
           name: freshGram-Debug-Linux
-          # The single-config build may place the binary next to the build
-          # tree root or into its "bin" subfolder depending on the generator.
-          path: |
-            out/Debug/freshGram
-            out/Debug/bin/freshGram
+          path: freshGram-linux-debug
           if-no-files-found: error
