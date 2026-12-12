@@ -11,6 +11,8 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 
+#include <algorithm>
+
 namespace FreshPasscodeGuard {
 namespace {
 
@@ -41,7 +43,10 @@ struct State {
 	if (tries < kFreeTries) {
 		return 0;
 	}
-	return std::min(tries - kFreeTries + 1, 6) * crl::time(5000);
+	// WHY: the argument reaches here from a persisted counter, so the
+	// subtraction must not be able to overflow before the clamp.
+	return crl::time(std::min(std::min(tries, 1 << 20) - kFreeTries + 1, 6))
+		* crl::time(5000);
 }
 
 void Write() {
@@ -119,7 +124,9 @@ void EnsureLoaded() {
 	if (stream.status() != QDataStream::Ok || tries < 0) {
 		return;
 	}
-	state.tries = tries;
+	// WHY: the counter comes from a plain file, and letting it near INT_MAX
+	// would overflow the increment and reset the tamper wait to zero attempts.
+	state.tries = std::min<int>(tries, 1 << 20);
 	state.lastTryWall = lastTryWall;
 	SyncGlobals();
 }
