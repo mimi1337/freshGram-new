@@ -176,7 +176,10 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
             -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
-          echo "::warning title=Build part 1 exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          if [ $status -ne 0 ]; then
+            echo "::error title=Build part 1 failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
+            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+          fi
           exit $status
 
       - name: Save compiler cache, part 1
@@ -214,7 +217,10 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
             -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
           status=${PIPESTATUS[0]}
-          echo "::warning title=Build part exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          if [ $status -ne 0 ]; then
+            echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
+            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+          fi
           exit $status
 
       - name: Save compiler cache, part 2
@@ -252,7 +258,10 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
             -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
           status=${PIPESTATUS[0]}
-          echo "::warning title=Build part exit::status=$status out=$(ls -A out 2>/dev/null | tr '\n' ' ')"
+          if [ $status -ne 0 ]; then
+            echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
+            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+          fi
           exit $status
 
       - name: Save compiler cache, part 3
@@ -278,7 +287,6 @@ jobs:
             tail -c 1500 build.log 2>/dev/null
           } 2>&1 | tee -a build.log
           echo "::warning title=out tree::$(ls -A out 2>/dev/null | tr '\n' ' ' | head -c 250)"
-          echo "::warning title=build log tail::$(tail -c 400 build.log 2>/dev/null | tr '\n' ' ' | head -c 400)"
 
       - name: Upload the build log
         if: always()
