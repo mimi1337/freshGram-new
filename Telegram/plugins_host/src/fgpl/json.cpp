@@ -102,10 +102,13 @@ private:
 		while (_position < _text.size()
 			&& _text[_position] >= '0'
 			&& _text[_position] <= '9') {
-			value = value * 10 + (_text[_position] - '0');
-			if (value > kMaxSafeInteger) {
+			const auto digit = int64_t(_text[_position] - '0');
+			// WHY: twenty digits overflow int64 before the limit is checked,
+			// and the multiply below would already be undefined behaviour.
+			if (value > (kMaxSafeInteger - digit) / 10) {
 				return error("a number out of range");
 			}
+			value = value * 10 + digit;
 			++_position;
 		}
 		if (_position < _text.size()
