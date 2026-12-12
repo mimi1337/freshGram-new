@@ -253,6 +253,20 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-linux-debug-${{ github.run_id }}-part3
 
+      - name: Inspect the build output
+        if: always()
+        run: |
+          {
+            echo "--- executables under out ---"
+            find out -maxdepth 4 -type f -perm -u+x -size +1M -printf '%p %s\n' 2>/dev/null | sort -k2 -n | tail -20
+            echo "--- out/Debug listing ---"
+            ls -la out/Debug 2>/dev/null | head -40
+            echo "--- out/Debug/bin listing ---"
+            ls -la out/Debug/bin 2>/dev/null | head -40
+            echo "--- configure cache ---"
+            grep -E "CMAKE_BUILD_TYPE|CMAKE_GENERATOR:|CMAKE_CXX_COMPILER:|DESKTOP_APP_DISABLE_AUTOUPDATE|TDESKTOP_API_ID|CMAKE_RUNTIME" out/CMakeCache.txt 2>/dev/null | head -20
+          } 2>&1 | tee -a build.log
+
       - name: Upload the build log
         if: always()
         uses: actions/upload-artifact@v5
@@ -265,5 +279,9 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: freshGram-Debug-Linux
-          path: out/Debug/freshGram
+          # The single-config build may place the binary next to the build
+          # tree root or into its "bin" subfolder depending on the generator.
+          path: |
+            out/Debug/freshGram
+            out/Debug/bin/freshGram
           if-no-files-found: error
