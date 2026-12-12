@@ -595,7 +595,12 @@ void AyuSettings::attachVault() {
 			LOG(("freshGram settings: failed to parse the sealed accounts data"));
 		}
 	} else if (QFile::exists(path)) {
+		// WHY: saving now would rewrite the file we failed to read with the
+		// defaults and destroy what is still inside it; wait for a save the
+		// user actually makes, when the key is known to work.
 		LOG(("freshGram settings: could not read the sealed accounts data"));
+		applyForcedGhost();
+		return;
 	}
 	applyForcedGhost();
 	save();
@@ -613,20 +618,27 @@ void AyuSettings::save() {
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
 		};
-		strip = FreshVault::WriteSealedFile(
-			getAccountsPath(),
-			QByteArray::fromStdString(sealed.dump()));
-		if (strip) {
-			settings._accountsVaulted = true;
+		if (!FreshVault::WriteSealedFile(
+				getAccountsPath(),
+				QByteArray::fromStdString(sealed.dump()))) {
+			// WHY: falling back to the plain file would put the vaulted
+			// secrets there in the open, so drop this save entirely; the
+			// next one retries while the settings on disk stay as they were.
+			LOG(("AyuGramSettings: failed to write the sealed accounts file"));
+			return;
 		}
+		settings._accountsVaulted = true;
+		strip = true;
 	}
 	if (strip) {
 		p.erase("ghostModeSettings");
 		p.erase("shadowBanIds");
 		p.erase("pluginsProxy");
 		p.erase("pluginsProxyList");
-		p.erase("geminiApiKey");
 	}
+	// WHY: the provider is gone, but an older build may have written its key
+	// here in the open; drop it even when no vault keeps the other secrets.
+	p.erase("geminiApiKey");
 	p["accountsVaulted"] = settings._accountsVaulted;
 
 	const auto bytes = QByteArray::fromStdString(p.dump(4));

@@ -132,6 +132,8 @@ static Ui::PreparedList prepareMedia(not_null<Main::Session*> session,
 			prepared.displayName = AyuSync::documentFileName(document);
 		}
 		Storage::PrepareDetails(prepared, st::sendMediaPreviewSize, PhotoSideLimit());
+		// WHY: keep the two vectors in lockstep, the caller indexes groupMedia
+		// by the position of the file it survives in preparedMedia.
 		groupMedia.emplace_back(media);
 		list.files.emplace_back(std::move(prepared));
 	};
@@ -496,6 +498,16 @@ void forwardMessages(
 				std::move(groups),
 				way,
 				false);
+			if (bundle->groups.empty()
+				|| bundle->groups.front().list.files.empty()
+				|| groupMedia.empty()) {
+				// WHY: a skipped file leaves preparedMedia empty while
+				// groupMedia still holds an entry; sending would crash.
+				if (!message.textWithTags.empty()) {
+					AyuSync::sendMessageSync(session, std::move(message));
+				}
+				continue;
+			}
 			sendMedia(
 				session,
 				bundle,

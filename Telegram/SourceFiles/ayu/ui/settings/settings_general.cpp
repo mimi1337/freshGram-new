@@ -117,7 +117,8 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.st = &st::settingsButtonNoIcon,
 		.label = std::move(currentVal),
 		.onClick = [=] {
-			if (const auto controller = Core::App().activeWindow()->sessionController()) {
+			const auto window = Core::App().activeWindow();
+			if (const auto controller = window ? window->sessionController() : nullptr) {
 				controller->show(Box(
 						[=](not_null<Ui::GenericBox*> box) {
 							const auto list = optionsNow();
@@ -172,7 +173,8 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 				: FreshPlugins::AiProviderName(plugin);
 		}),
 		.onClick = [=] {
-			const auto controller = Core::App().activeWindow()->sessionController();
+			const auto window = Core::App().activeWindow();
+			const auto controller = window ? window->sessionController() : nullptr;
 			if (!controller) {
 				return;
 			}
