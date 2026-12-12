@@ -618,16 +618,16 @@ void AyuSettings::save() {
 			{ "pluginsProxy", p["pluginsProxy"] },
 			{ "pluginsProxyList", p["pluginsProxyList"] },
 		};
-		if (!FreshVault::WriteSealedFile(
+		if (FreshVault::WriteSealedFile(
 				getAccountsPath(),
 				QByteArray::fromStdString(sealed.dump()))) {
-			// WHY: falling back to the plain file would put the vaulted
-			// secrets there in the open, so drop this save entirely; the
-			// next one retries while the settings on disk stay as they were.
+			settings._accountsVaulted = true;
+		} else {
+			// WHY: a fallback to the plain file would put the vaulted
+			// secrets there in the open. Keep them out of it and retry the
+			// vault on the next save, the other settings still get saved.
 			LOG(("AyuGramSettings: failed to write the sealed accounts file"));
-			return;
 		}
-		settings._accountsVaulted = true;
 		strip = true;
 	}
 	if (strip) {
