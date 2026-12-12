@@ -31,7 +31,9 @@ void AsyncPool::post(std::function<void()> work) {
 		ensureStarted();
 		_queue.push_back(std::move(work));
 	}
-	_wake.notify_one();
+	// WHY: with several workers notify_one can wake a thread that loses the
+	// task to another one and goes back to sleep with the queue still busy.
+	_wake.notify_all();
 }
 
 void AsyncPool::postAfter(int64_t delayMs, std::function<void()> work) {
@@ -80,6 +82,9 @@ void AsyncPool::loop() {
 	while (!_stopping) {
 		if (_queue.empty()) {
 			_wake.wait(lock);
+			if (_stopping) {
+				break;
+			}
 			continue;
 		}
 		auto work = std::move(_queue.front());
