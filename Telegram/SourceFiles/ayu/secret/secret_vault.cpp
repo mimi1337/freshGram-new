@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 
 namespace FreshSecret::Vault {
 namespace {
@@ -66,6 +67,11 @@ bool IsBound(const Bytes &data) {
 Bytes Seal(const Bytes &plain, const std::string &context) {
 	auto key = std::array<uint8_t, 32>();
 	if (!DeriveKey(key)) {
+		return {};
+	} else if (plain.size() > size_t(std::numeric_limits<int>::max())
+		|| context.size() > size_t(std::numeric_limits<int>::max())) {
+		// WHY: the cipher takes int lengths, so a larger buffer would be
+		// encrypted only partially while still reporting success.
 		return {};
 	}
 	auto result = Bytes(kHeaderSize + plain.size());
@@ -130,6 +136,10 @@ bool Open(
 	}
 	const auto bound = IsBound(sealed);
 	const auto size = sealed.size() - kHeaderSize;
+	if (size > size_t(std::numeric_limits<int>::max())
+		|| context.size() > size_t(std::numeric_limits<int>::max())) {
+		return false;
+	}
 	plain.assign(size, 0);
 	const auto cipher = EVP_CIPHER_CTX_new();
 	if (!cipher) {
