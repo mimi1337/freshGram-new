@@ -146,7 +146,8 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 \
+            -D Python3_EXECUTABLE=/usr/bin/python3.11
 
       - name: Build, part 1
         env:
@@ -174,7 +175,8 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee build.log
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 \
+            -D Python3_EXECUTABLE=/usr/bin/python3.11 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part 1 failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
@@ -217,7 +219,8 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 \
+            -D Python3_EXECUTABLE=/usr/bin/python3.11 2>&1 | tee -a build.log
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
@@ -260,7 +263,8 @@ jobs:
             -D FRESHGRAM_RUNTIME_KEY="$RUNTIME_KEY" \
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-            -D CMAKE_CXX_FLAGS_DEBUG=-g1 2>&1 | tee -a build.log
+            -D CMAKE_CXX_FLAGS_DEBUG=-g1 \
+            -D Python3_EXECUTABLE=/usr/bin/python3.11 2>&1 | tee -a build.log
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
