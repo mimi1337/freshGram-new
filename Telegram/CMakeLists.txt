@@ -2840,10 +2840,13 @@ PRIVATE
 )
 
 get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+# A renamed binary has no conventional location, so keep every build of it
+# next to the build tree root instead of the single-config "bin" subfolder.
 if (APPLE
     OR is_multi_config
     OR NOT CMAKE_EXECUTABLE_SUFFIX STREQUAL ""
-    OR NOT "${output_name}" STREQUAL "freshGram")
+    OR NOT "${output_name}" STREQUAL "Telegram"
+    OR NOT "${output_name}" STREQUAL "Telegram Lite")
     set(output_folder ${CMAKE_BINARY_DIR})
 else()
     set(output_folder ${CMAKE_BINARY_DIR}/bin)
