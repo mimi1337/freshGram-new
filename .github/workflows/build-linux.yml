@@ -178,7 +178,9 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part 1 failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
-            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+            grep -aiE "error:|Error [0-9]|CMake Error" build.log | grep -av "warning" | sort -u | head -6 | while IFS= read -r line; do
+              echo "::error title=compiler::${line:0:800}"
+            done
           fi
           exit $status
 
@@ -219,7 +221,9 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
-            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+            grep -aiE "error:|Error [0-9]|CMake Error" build.log | grep -av "warning" | sort -u | head -6 | while IFS= read -r line; do
+              echo "::error title=compiler::${line:0:800}"
+            done
           fi
           exit $status
 
@@ -260,7 +264,9 @@ jobs:
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
             echo "::error title=Build part failed::status=$status out=$(ls -A out/Debug 2>/dev/null | tr '\n' ' ' | head -c 200)"
-            tail -c 900 build.log | tr '\n' ' ' | head -c 900 | sed 's/^/::error title=log::/'
+            grep -aiE "error:|Error [0-9]|CMake Error" build.log | grep -av "warning" | sort -u | head -6 | while IFS= read -r line; do
+              echo "::error title=compiler::${line:0:800}"
+            done
           fi
           exit $status
 
