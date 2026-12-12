@@ -2615,8 +2615,15 @@ void Manager::Impl::uploadParts(
 		int(size));
 	const auto next = [=] {
 		if (const auto chat = find(chatId)) {
-			chat->transfers[randomId].progress = double(index + 1) / file.parts;
-			notify(chatId);
+			// WHY: operator[] would bring back an entry the user just
+			// cancelled, and the upload would keep going for nothing.
+			if (const auto transfer = chat->transfers.find(randomId)
+				; transfer != chat->transfers.end()) {
+				transfer->second.progress = double(index + 1) / file.parts;
+				notify(chatId);
+			} else {
+				return;
+			}
 		}
 		uploadParts(chatId, randomId, encrypted, file, index + 1);
 	};
@@ -2740,10 +2747,17 @@ void Manager::Impl::downloadChunk(
 				return;
 			}
 			if (const auto chat = find(chatId)) {
-				if (total > 0) {
-					chat->transfers[randomId].progress
-						= std::min(1., double(buffer->size()) / total);
-					notify(chatId);
+				// WHY: operator[] would bring back an entry the user just
+				// cancelled, and the download would keep going for nothing.
+				if (const auto transfer = chat->transfers.find(randomId)
+					; transfer != chat->transfers.end()) {
+					if (total > 0) {
+						transfer->second.progress
+							= std::min(1., double(buffer->size()) / total);
+						notify(chatId);
+					}
+				} else {
+					return;
 				}
 			}
 			const auto done = bytes.empty()
