@@ -18,6 +18,21 @@ namespace {
 	return true;
 }
 
+// WHY: QChar::digitValue on a long run of digits still parses to a value Qt
+// would silently wrap to zero, and a zero id then reaches the network search.
+[[nodiscard]] bool ParseId(const QString &text, qint64 &out) {
+	if (!IsNumeric(text)) {
+		return false;
+	}
+	auto ok = false;
+	const auto value = text.toLongLong(&ok);
+	if (!ok || value <= 0) {
+		return false;
+	}
+	out = value;
+	return true;
+}
+
 } // namespace
 
 Query Parse(const QString &query) {
@@ -26,27 +41,31 @@ Query Parse(const QString &query) {
 		const auto idPart = query.mid(3).trimmed();
 		if (idPart.startsWith(u"-100"_q)) {
 			const auto chatId = idPart.mid(4);
-			if (chatId.length() >= 1 && IsNumeric(chatId)) {
-				return { Type::ChatOnly, chatId.toLongLong() };
+			if (auto id = qint64(); ParseId(chatId, id)) {
+				return { Type::ChatOnly, id };
 			}
 			return {};
 		}
-		if (idPart.length() >= 5 && IsNumeric(idPart)) {
-			return { Type::Both, idPart.toLongLong() };
+		if (idPart.length() >= 5) {
+			if (auto id = qint64(); ParseId(idPart, id)) {
+				return { Type::Both, id };
+			}
 		}
 		return {};
 	}
 
 	if (query.startsWith(u"-100"_q)) {
 		const auto idPart = query.mid(4);
-		if (idPart.length() >= 1 && IsNumeric(idPart)) {
-			return { Type::ChatOnly, idPart.toLongLong() };
+		if (auto id = qint64(); ParseId(idPart, id)) {
+			return { Type::ChatOnly, id };
 		}
 		return {};
 	}
 
-	if (query.length() >= 5 && IsNumeric(query)) {
-		return { Type::UserOnly, query.toLongLong() };
+	if (query.length() >= 5) {
+		if (auto id = qint64(); ParseId(query, id)) {
+			return { Type::UserOnly, id };
+		}
 	}
 
 	return {};
