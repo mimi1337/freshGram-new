@@ -17,6 +17,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -47,11 +48,14 @@ void WriteTrace(const char *title, int signalNumber) {
 		title,
 		signalNumber,
 		static_cast<long long>(std::time(nullptr)));
+	// WHY: snprintf reports the length it would have written, so a longer
+	// line would make write() read past the buffer.
 	if (length > 0) {
+		const auto capped = std::min<size_t>(size_t(length), sizeof(header) - 1);
 		[[maybe_unused]] const auto written = ::write(
 			TraceFd,
 			header,
-			length);
+			capped);
 	}
 	void *frames[kFramesLimit];
 	const auto count = ::backtrace(frames, kFramesLimit);
