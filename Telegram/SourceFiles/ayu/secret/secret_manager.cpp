@@ -2668,6 +2668,13 @@ void Manager::Impl::downloadMedia(int chatId, int64 randomId) {
 		notify(chatId);
 		toast(tr::fresh_SecretToastTooBig(tr::now));
 		return;
+	} else if (message->media.size < 0) {
+		// WHY: the size comes from a packet; a negative one made the
+		// rounded total negative and the transfer stopped after one chunk.
+		++chat->revision;
+		notify(chatId);
+		toast(tr::fresh_SecretToastDownloadFailed(tr::now));
+		return;
 	}
 	chat->transfers[randomId] = Transfer();
 	notify(chatId);
@@ -2689,7 +2696,7 @@ void Manager::Impl::downloadChunk(
 	}
 	const auto &media = message->media;
 	const auto cloud = media.key.empty();
-	const auto total = !media.size
+	const auto total = (media.size <= 0)
 		? int64_t(0)
 		: cloud
 		? int64_t(media.size)
