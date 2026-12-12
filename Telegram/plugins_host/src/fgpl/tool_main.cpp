@@ -210,6 +210,10 @@ int PackRuntime(const fs::path &directory, const std::string &output) {
 		return a.first < b.first;
 	});
 	const auto archive = WriteZip(files);
+	if (archive.empty()) {
+		std::fprintf(stderr, "cannot pack %s\n", output.c_str());
+		return 1;
+	}
 	auto stream = std::ofstream(output, std::ios::binary | std::ios::trunc);
 	if (!stream.write(reinterpret_cast<const char *>(archive.data()), std::streamsize(archive.size()))) {
 		std::fprintf(stderr, "cannot write %s\n", output.c_str());

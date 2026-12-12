@@ -18,15 +18,21 @@ void Put32(cbor::Bytes &out, uint32_t value) {
 
 [[nodiscard]] cbor::Bytes Deflate(const cbor::Bytes &data) {
 	auto stream = z_stream();
-	deflateInit2(&stream, 9, Z_DEFLATED, -15, 9, Z_DEFAULT_STRATEGY);
+	if (deflateInit2(&stream, 9, Z_DEFLATED, -15, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
+		return {};
+	}
 	auto out = cbor::Bytes(deflateBound(&stream, uLong(data.size())) + 16);
 	stream.next_in = const_cast<Bytef *>(data.data());
 	stream.avail_in = uInt(data.size());
 	stream.next_out = out.data();
 	stream.avail_out = uInt(out.size());
-	deflate(&stream, Z_FINISH);
-	out.resize(stream.total_out);
+	const auto code = deflate(&stream, Z_FINISH);
+	const auto written = stream.total_out;
 	deflateEnd(&stream);
+	if (code != Z_STREAM_END) {
+		return {};
+	}
+	out.resize(written);
 	return out;
 }
 
@@ -36,9 +42,19 @@ cbor::Bytes WriteZip(
 		const std::vector<std::pair<std::string, cbor::Bytes>> &files) {
 	constexpr auto kDosTime = uint16_t(0);
 	constexpr auto kDosDate = uint16_t(0x21);
+	// WHY: the fields below are 32 and 16 bit, a larger file or a longer name
+	// would wrap them and make an archive no reader can open.
+	if (files.size() > 0xFFFF) {
+		return {};
+	}
 	auto out = cbor::Bytes();
 	auto central = cbor::Bytes();
 	for (const auto &file : files) {
+		if (file.first.size() > 0xFFFF
+			|| file.second.size() > 0xFFFFFFFF
+			|| uint64_t(out.size()) + file.second.size() > 0xFFFFFFFF) {
+			return {};
+		}
 		const auto offset = uint32_t(out.size());
 		const auto packed = Deflate(file.second);
 		const auto deflated = packed.size() < file.second.size();
