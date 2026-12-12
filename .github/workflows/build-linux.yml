@@ -72,7 +72,7 @@ jobs:
           docker buildx build \
             --file "$RUNNER_TEMP/Dockerfile" \
             --cache-from "type=registry,ref=$cache:centos_env" \
-            --cache-to "type=registry,ref=$cache:centos_env,mode=max" \
+            --cache-to "type=registry,ref=$cache:centos_env,mode=min" \
             --tag "$IMAGE:latest" \
             --tag "$IMAGE:deps-${{ steps.revision.outputs.value }}" \
             --push \
