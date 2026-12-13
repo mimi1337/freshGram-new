@@ -17,10 +17,25 @@ $arguments = @(
     '--build', 'out', '--config', $Configuration, '--target', 'Telegram', '--',
     '/m:2', '/p:UseMultiToolTask=true', '/p:EnforceProcessCountAcrossBuilds=true', '/p:MultiProcMaxCount=2'
 ) + $ExtraArguments
-$build = Start-Process cmake -WorkingDirectory freshGram -NoNewWindow -PassThru -ArgumentList $arguments
-while (-not $build.WaitForExit(300000)) {
-    Show-Resources
-}
-$build.WaitForExit()
+# WHY: the run logs cannot always be fetched later, so the errors must reach
+# the annotations while the output still streams to the console.
+$log = Join-Path $env:RUNNER_TEMP 'windows-build.log'
+Remove-Item $log -ErrorAction SilentlyContinue
+Push-Location freshGram
+& cmake @arguments | Tee-Object -FilePath $log
+$status = $LASTEXITCODE
+Pop-Location
 Show-Resources
-exit $build.ExitCode
+if ($status -ne 0) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    Select-String -Path $log -Pattern 'error C\d+|error LNK\d+|error MSB\d+|fatal error C\d+' |
+        ForEach-Object { $_.Line.Trim() } |
+        Where-Object { $seen.Add($_) } |
+        Select-Object -First 12 |
+        ForEach-Object {
+            $line = $_
+            if ($line.Length -gt 800) { $line = $line.Substring(0, 800) }
+            Write-Host "::error title=MSBuild::$line"
+        }
+}
+exit $status
