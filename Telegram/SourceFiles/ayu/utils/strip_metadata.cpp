@@ -317,7 +317,7 @@ void AppendLe32(QByteArray &to, uint32 value) {
 		AppendLe32(chunk, uint32(tiff.size()));
 		chunk.append(tiff);
 		chunks.append(chunk);
-		chunks[flags] = char(uchar(chunks[flags]) | 0x08);
+		chunks[int(flags)] = char(uchar(chunks[int(flags)]) | 0x08);
 	}
 	const auto riffSize = 4 + chunks.size();
 	if (riffSize > qsizetype(std::numeric_limits<uint32>::max())) {
