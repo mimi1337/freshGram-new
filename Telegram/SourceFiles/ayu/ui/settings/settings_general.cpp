@@ -230,9 +230,12 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 					: codes.join(u", "_q);
 			}),
 		.onClick = [=] {
-			controller->show(Box<AyuUi::RecognitionModelsBox>(
-				&controller->session(),
-				FreshRecognition::ModelKind::Translate));
+			const auto window = Core::App().activeWindow();
+			if (const auto controller = window ? window->sessionController() : nullptr) {
+				controller->show(Box<AyuUi::RecognitionModelsBox>(
+					&controller->session(),
+					FreshRecognition::ModelKind::Translate));
+			}
 		},
 		.shown = settings->translationProviderValue()
 			| rpl::map([](TranslationProvider value) {
