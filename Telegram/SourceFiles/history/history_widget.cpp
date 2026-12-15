@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/secret/secret_peer.h"
 #include "ayu/ayu_ui_settings.h"
 #include "history/history_widget.h"
+#include "fresh_tools/fresh_tools.h"
 
 #include "api/api_compose_with_ai.h"
 #include "api/api_editing.h"
@@ -351,6 +352,12 @@ HistoryWidget::HistoryWidget(
 	st::historyComposeButton)
 , _reportMessages(this, QString(), st::historyComposeButton)
 , _attachToggle(this, st::historyAttach)
+, _freshGlobe(FreshTools::MakeGlobe(
+	this,
+	{ FreshTools::LocalRoot(), session().uniqueId() },
+	[](bool active) {
+		return active ? st::historyComposeIconFgOver->c : st::historyComposeIconFg->c;
+	}))
 , _tabbedSelectorToggle(this, st::historyAttachEmoji)
 , _botKeyboardShow(this, st::historyBotKeyboardShow)
 , _botKeyboardHide(this, st::historyBotKeyboardHide)
@@ -565,6 +572,8 @@ HistoryWidget::HistoryWidget(
 
 	initTabbedSelector();
 
+	_freshGlobe->setFixedSize(_attachToggle->size());
+	_freshGlobe->hide();
 	_attachToggle->setClickedCallback([=] {
 		const auto toggle = _attachBotsMenu && _attachBotsMenu->isHidden();
 		base::call_delayed(st::historyAttach.ripple.hideDuration, this, [=] {
@@ -8003,6 +8012,14 @@ void HistoryWidget::moveFieldControls() {
 		_sendAs->moveToLeft(left, buttonsBottom);
 		left += _sendAs->width();
 	}
+	if (!_freshGlobe->isHidden()) {
+		_freshGlobe->setGeometry(myrtlrect(
+			left,
+			buttonsBottom,
+			_freshGlobe->width(),
+			_freshGlobe->height()));
+		left += _freshGlobe->width();
+	}
 	const auto fieldTop = bottom - fieldHeight() - st::historySendPadding;
 	_field->moveToLeft(left, fieldTop);
 	_richDraftPreview->moveToLeft(left, fieldTop);
@@ -8137,6 +8154,17 @@ void HistoryWidget::updateFieldSize() {
 		fieldWidth -= _ttlInfo->width();
 	}
 
+	// Reserve the globe only when the regular editor is visible and there
+	// is room for at least three more controls' worth of actual text.
+	const auto globeShown = FreshTools::RoomForGlobe(
+		fieldWidth,
+		_freshGlobe->width(),
+		!_field->isHidden() && !_send->isHidden()
+			&& !_replaceMedia && !_voiceRecordBar->isActive());
+	_freshGlobe->setVisible(globeShown);
+	if (globeShown) {
+		fieldWidth -= _freshGlobe->width();
+	}
 	if (_fieldDisabled) {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
 	}

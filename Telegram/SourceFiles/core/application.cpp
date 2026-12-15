@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/application.h"
+#include "fresh_tools/fresh_tools.h"
 
 #include "data/data_abstract_structure.h"
 #include "data/data_channel.h"
@@ -341,7 +342,9 @@ void Application::run() {
 
 	// WHY: the design style picks the base font, so it is needed before the fonts start.
 	AyuUiSettings::setDesignStyle(AyuSettings::getInstance().designStyle());
-	style::SetCustomFont(settings().customFontFamily());
+	style::SetCustomFont(FreshTools::StartupFamily(
+		settings().customFontFamily(),
+		FreshTools::LocalRoot()));
 	style::internal::StartFonts();
 
 	Test::ApplyStartupOverrides();

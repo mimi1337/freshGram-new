@@ -961,6 +961,7 @@ private:
 		bool small = false;
 	} _botMenu;
 	object_ptr<Ui::IconButton> _attachToggle;
+	QWidget *const _freshGlobe; // Child of HistoryWidget (Qt ownership).
 	object_ptr<Ui::IconButton> _replaceMedia = { nullptr };
 	object_ptr<Ui::SendAsButton> _sendAs = { nullptr };
 	object_ptr<Ui::EmojiButton> _tabbedSelectorToggle;

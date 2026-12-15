@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_chat.h"
+#include "fresh_tools/fresh_tools.h"
 
 #include "settings/settings_common_session.h"
 
@@ -2893,6 +2894,8 @@ void SetupThemeSettings(
 	fontButton->setClickedCallback([=] {
 		const auto save = [=](QString chosen) {
 			*family = chosen;
+			// An explicit choice in the original picker supersedes the imported font.
+			(void)FreshTools::ResetFont(FreshTools::LocalRoot());
 			settings->setCustomFontFamily(chosen);
 			Local::writeSettings();
 			Core::Restart();

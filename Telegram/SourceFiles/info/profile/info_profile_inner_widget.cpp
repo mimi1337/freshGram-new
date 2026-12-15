@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_inner_widget.h"
+#include "fresh_tools/fresh_tools.h"
 
 #include "info/info_controller.h"
 #include "info/info_memento.h"
@@ -224,6 +225,22 @@ object_ptr<Ui::RpWidget> InnerWidget::setupContent(
 			_topBarColor.value());
 		if (const auto user = _peer->asUser()) {
 			AddUnofficialSecurityRiskWarning(result.data(), user);
+			if (user->isSelf() && !_topic && !_sublist) {
+				const auto card = FreshTools::MakeSelfPreview(
+					result.data(),
+					{ FreshTools::LocalRoot(), user->session().uniqueId() },
+					user->isSelf());
+				if (card) {
+					const auto wrap = result->add(object_ptr<Ui::RpWidget>(result.data()));
+					card->setParent(wrap);
+					wrap->widthValue() | rpl::on_next([=](int width) {
+						const auto h = card->minimumHeight();
+						card->setGeometry(0, 0, width, h);
+						wrap->resize(width, h);
+					}, wrap->lifetime());
+					card->show();
+				}
+			}
 		}
 	}
 

@@ -1532,6 +1532,10 @@ PRIVATE
     history/history_view_pull_to_next_channel.h
     history/history_view_swipe_back_session.cpp
     history/history_view_swipe_back_session.h
+    fresh_tools/fresh_tools.cpp
+    fresh_tools/fresh_tools.h
+    fresh_tools/model.cpp
+    fresh_tools/model.h
     history/history_widget.cpp
     history/history_widget.h
     info/bot/earn/info_bot_earn_list.cpp
