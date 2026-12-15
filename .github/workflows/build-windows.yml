@@ -81,6 +81,9 @@ jobs:
           }
           if (!(Test-Path $sdk)) { throw 'Windows SDK 26100 missing.' }
           "VSROOT=$vs" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Allocate and verify scratch paging on this disposable VM
+        shell: pwsh
+        run: ./freshGram/.github/scripts/ci-paging.ps1
       - name: Prepare Release dependencies with bounded parallelism
         id: prepare
         shell: cmd
@@ -104,14 +107,14 @@ jobs:
           if errorlevel 1 exit /b 1
           cd /d "%FG_SRC%\Telegram"
           rem Keep Release optimizations, but avoid embedding debug data in every .obj.
-          call configure.bat x64 -D TDESKTOP_API_TEST=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT:STRING=
+          call configure.bat x64 -D TDESKTOP_API_TEST=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT:STRING= -D DESKTOP_APP_ENABLE_LTO=OFF
           if errorlevel 1 exit /b 1
           findstr /C:"TDESKTOP_API_TEST:BOOL=ON" ..\out\CMakeCache.txt
           if errorlevel 1 exit /b 1
       - name: Measure build headroom before compilation
         shell: python
         run: |
-          import os, pathlib, shutil
+          import ctypes, os, pathlib, shutil
           root = pathlib.Path(os.environ['FG_ROOT']).resolve()
           assert os.environ['RUNNER_ENVIRONMENT'] == 'github-hosted'
           assert root.name == 'fg-' + os.environ['GITHUB_RUN_ID']
@@ -129,8 +132,15 @@ jobs:
                           pass
           free = shutil.disk_usage(root).free
           summary = f'Disk before client build: {free//2**20} MiB free; reclaimed {(free-before)//2**20} MiB'
+          status = (ctypes.c_uint64 * 8)()
+          status[0] = ctypes.sizeof(status)
+          if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+              raise RuntimeError('Cannot verify available memory')
+          summary += f'; physical free {status[2]//2**20} MiB; commit limit {status[3]//2**20} MiB; available commit {status[4]//2**20} MiB'
           print('::notice::' + summary)
           (pathlib.Path(os.environ['FG_DIAG']) / 'precompile.txt').write_text(summary)
+          if status[3] < 48*2**30 or status[4] < 24*2**30:
+              raise RuntimeError('Insufficient verified commit capacity; stop before building')
           monitor = pathlib.Path(os.environ['RUNNER_TEMP']) / 'fg_compile.py'
           monitor.write_text(r"""
           import ctypes, os, pathlib, shutil, subprocess, sys, time
@@ -141,10 +151,11 @@ jobs:
               status = (ctypes.c_uint64 * 8)()
               status[0] = ctypes.sizeof(status)
               ram = status[2] if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else 0
+              commit = status[4]
               disk = shutil.disk_usage('.').free
-              line = f'{int(time.monotonic()-start)}s; available RAM {ram//2**20} MiB; free disk {disk//2**20} MiB'
+              line = f'{int(time.monotonic()-start)}s; available RAM {ram//2**20} MiB; available commit {commit//2**20} MiB; free disk {disk//2**20} MiB'
               print(line, flush=True)
-              if (0 < ram < 2**30) or disk < 2*2**30:
+              if (0 < ram < 2**30) or (0 < commit < 4*2**30) or disk < 2*2**30:
                   print('::warning::Low resources: ' + line, flush=True)
               try:
                   with log.open('a', encoding='ascii') as f:
@@ -153,10 +164,12 @@ jobs:
                   pass
           sample()
           child = subprocess.Popen(['cmake', '--build', 'out', '--config', 'Release', '--target', 'Telegram',
-                                    '--parallel', '1', '--', '/nr:false', '/v:minimal'])
+                                    '--parallel', '1', '--', '/nr:false', '/v:minimal',
+                                    '/p:PreferredToolArchitecture=x64', '/p:UseMultiToolTask=true',
+                                    '/p:EnforceProcessCountAcrossBuilds=true', '/p:MultiProcMaxCount=2'])
           while child.poll() is None:
               try:
-                  child.wait(timeout=180)
+                  child.wait(timeout=60)
               except subprocess.TimeoutExpired:
                   sample()
           sample()
@@ -171,14 +184,16 @@ jobs:
           if-no-files-found: warn
       - name: Build freshGram x64 Release
         id: compile
+        timeout-minutes: 230
         shell: cmd
         run: |
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44
           if errorlevel 1 exit /b 1
           cd /d "%FG_SRC%"
           set "NUMBER_OF_PROCESSORS=2"
-          set "_CL_=/MP2 /FS"
-          rem One MSBuild project at a time, at most two cl.exe workers per project.
+          rem At most two independent tasks globally; no nested cl.exe fan-out.
+          set "_CL_=/MP1 /FS /cgthreads1"
+          set "LINK=/CGTHREADS:1"
           set "CMAKE_BUILD_PARALLEL_LEVEL=1"
           python "%RUNNER_TEMP%\fg_compile.py"
           if errorlevel 1 exit /b 1
