@@ -103,10 +103,72 @@ jobs:
           call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44
           if errorlevel 1 exit /b 1
           cd /d "%FG_SRC%\Telegram"
-          call configure.bat x64 -D TDESKTOP_API_TEST=ON
+          rem Keep Release optimizations, but avoid embedding debug data in every .obj.
+          call configure.bat x64 -D TDESKTOP_API_TEST=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT:STRING=
           if errorlevel 1 exit /b 1
           findstr /C:"TDESKTOP_API_TEST:BOOL=ON" ..\out\CMakeCache.txt
           if errorlevel 1 exit /b 1
+      - name: Measure build headroom before compilation
+        shell: python
+        run: |
+          import os, pathlib, shutil
+          root = pathlib.Path(os.environ['FG_ROOT']).resolve()
+          assert os.environ['RUNNER_ENVIRONMENT'] == 'github-hosted'
+          assert root.name == 'fg-' + os.environ['GITHUB_RUN_ID']
+          libs = root / 'Libraries' / 'win64'
+          before = shutil.disk_usage(root).free
+          # Only temporary .obj files from the already-installed Qt source build.
+          # Do not touch Qt-5.15.19 (the prefix), libraries, SDKs or checkout.
+          qt = libs / 'qt_5.15.19'
+          if qt.is_dir() and (libs / 'Qt-5.15.19/lib/Qt5Core.lib').is_file():
+              for obj in qt.rglob('*.obj'):
+                  if obj.is_file() and obj.resolve().is_relative_to(qt) and qt.resolve() == qt:
+                      try:
+                          obj.unlink(missing_ok=True)
+                      except OSError:
+                          pass
+          free = shutil.disk_usage(root).free
+          summary = f'Disk before client build: {free//2**20} MiB free; reclaimed {(free-before)//2**20} MiB'
+          print('::notice::' + summary)
+          (pathlib.Path(os.environ['FG_DIAG']) / 'precompile.txt').write_text(summary)
+          monitor = pathlib.Path(os.environ['RUNNER_TEMP']) / 'fg_compile.py'
+          monitor.write_text(r"""
+          import ctypes, os, pathlib, shutil, subprocess, sys, time
+          log = pathlib.Path(os.environ['FG_DIAG']) / 'resources.txt'
+          start = time.monotonic()
+          def sample():
+              # MEMORYSTATUSEX: two DWORDs followed by seven 64-bit values.
+              status = (ctypes.c_uint64 * 8)()
+              status[0] = ctypes.sizeof(status)
+              ram = status[2] if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) else 0
+              disk = shutil.disk_usage('.').free
+              line = f'{int(time.monotonic()-start)}s; available RAM {ram//2**20} MiB; free disk {disk//2**20} MiB'
+              print(line, flush=True)
+              if (0 < ram < 2**30) or disk < 2*2**30:
+                  print('::warning::Low resources: ' + line, flush=True)
+              try:
+                  with log.open('a', encoding='ascii') as f:
+                      print(line, file=f)
+              except OSError:
+                  pass
+          sample()
+          child = subprocess.Popen(['cmake', '--build', 'out', '--config', 'Release', '--target', 'Telegram',
+                                    '--parallel', '1', '--', '/nr:false', '/v:minimal'])
+          while child.poll() is None:
+              try:
+                  child.wait(timeout=180)
+              except subprocess.TimeoutExpired:
+                  sample()
+          sample()
+          sys.exit(child.returncode)
+          """.lstrip(), encoding='utf8')
+      - name: Save precompile diagnostics before any runner interruption
+        uses: actions/upload-artifact@v4
+        with:
+          name: freshGram-precompile
+          path: diagnostics/precompile.txt
+          retention-days: 1
+          if-no-files-found: warn
       - name: Build freshGram x64 Release
         id: compile
         shell: cmd
@@ -116,7 +178,9 @@ jobs:
           cd /d "%FG_SRC%"
           set "NUMBER_OF_PROCESSORS=2"
           set "_CL_=/MP2 /FS"
-          cmake --build out --config Release --target Telegram --parallel 2
+          rem One MSBuild project at a time, at most two cl.exe workers per project.
+          set "CMAKE_BUILD_PARALLEL_LEVEL=1"
+          python "%RUNNER_TEMP%\fg_compile.py"
           if errorlevel 1 exit /b 1
       - name: Check PE architecture and hash the linked client
         id: verify
