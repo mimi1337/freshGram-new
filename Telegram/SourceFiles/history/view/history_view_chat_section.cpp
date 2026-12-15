@@ -3944,7 +3944,8 @@ bool ChatWidget::showInternal(
 				&& !logMemento->highlightId()
 				&& !logMemento->sendBotStart()
 				&& !logMemento->maybeSendBotStart()) {
-				if (!_history->trackUnreadMessages()
+				if (logMemento->list()->aroundPosition() == Data::MaxMessagePosition
+					|| !_history->trackUnreadMessages()
 					|| _inner->insideJumpToEndInsteadOfToUnread()) {
 					showAtEnd();
 				} else {
@@ -4327,8 +4328,15 @@ void ChatWidget::restoreState(not_null<ChatMemento*> memento) {
 	}
 	_cornerButtons.setReplyReturns(memento->replyReturns());
 
-	// Custom initial scroll for post comments, from "Discussion started".
-	if (!memento->highlightId()
+	// An explicit end target takes precedence over the unread divider.
+	if (mode() == Mode::History
+		&& memento->list()->aroundPosition() == Data::MaxMessagePosition
+		&& !memento->list()->scrollTopState().item) {
+		_inner->overrideInitialScroll([=] {
+			listScrollTo(_scroll->scrollTopMax());
+			return true;
+		});
+	} else if (!memento->highlightId()
 		&& _repliesRoot
 		&& _repliesRoot->isDiscussionPost()
 		&& _replies->computeInboxReadTillFull() == MsgId(1)) {

@@ -8968,6 +8968,13 @@ void HistoryWidget::createUnreadBarAndResize() {
 	_historyInited = was;
 }
 
+bool HistoryWidget::followLatestMessages() const {
+	// Only used when the viewport was already at the bottom. A partial
+	// slice around a search result must keep its normal scroll anchor.
+	return _history->loadedAtBottom()
+		&& !AyuSettings::ghost(&session()).sendReadMessages();
+}
+
 int HistoryWidget::countAutomaticScrollTop() {
 	Expects(_history != nullptr);
 	Expects(_list != nullptr);
@@ -9170,6 +9177,8 @@ void HistoryWidget::updateHistoryGeometry(
 		newScrollTop = countInitialScrollTop();
 		_historyInited = true;
 		_scrollToAnimation.stop();
+	} else if (wasAtBottom && !loadedDown && followLatestMessages()) {
+		newScrollTop = ScrollMax;
 	} else if (wasAtBottom && !loadedDown && !_history->unreadBar()) {
 		newScrollTop = countAutomaticScrollTop();
 	} else {
@@ -9231,7 +9240,9 @@ void HistoryWidget::revealItemsCallback() {
 		_itemsRevealHeight = height;
 		_list->changeItemsRevealHeight(_itemsRevealHeight);
 
-		const auto newScrollTop = (wasAtBottom && !_history->unreadBar())
+		const auto newScrollTop = (wasAtBottom && followLatestMessages())
+			? ScrollMax
+			: (wasAtBottom && !_history->unreadBar())
 			? countAutomaticScrollTop()
 			: _list->historyScrollTop();
 		const auto toY = std::clamp(newScrollTop, 0, _scroll->scrollTopMax());

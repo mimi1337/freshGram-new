@@ -9,6 +9,9 @@ jobs:
   build:
     runs-on: windows-2025-vs2026
     timeout-minutes: 360
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      CARGO_BUILD_JOBS: '3'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +30,10 @@ jobs:
           if ($p.ExitCode -notin @(0,3010)) { throw "Visual Studio installer exit code: $($p.ExitCode)" }
           $atl = Get-ChildItem "$vs\VC\Tools\MSVC\14.44*\atlmfc\include\atlbase.h" -ErrorAction SilentlyContinue
           if (-not $atl) { throw "MSVC 14.44 ATL headers missing" }
+      - name: Verify Windows commit limit and add scratch paging if needed
+        if: github.ref == 'refs/heads/build/quick-tools-no-commands-x64'
+        shell: pwsh
+        run: ./freshGram/.github/scripts/ci-paging.ps1
       - name: Prepare and build
         shell: cmd
         env:
@@ -38,19 +45,42 @@ jobs:
           if errorlevel 1 exit /b 1
           mkdir ThirdParty
           mkdir Libraries
+          set "NUMBER_OF_PROCESSORS=3"
+          rem CI-only Qt5 build: Release only, without the extra Debug symbols.
+          python -c "import pathlib; p=pathlib.Path('freshGram/Telegram/build/prepare/prepare.py'); s=p.read_text(encoding='utf8'); assert 'SET CONFIGURATIONS=-debug-and-release' in s and '-force-debug-info ^' in s; p.write_text(s.replace('SET CONFIGURATIONS=-debug-and-release','SET CONFIGURATIONS=-release',1).replace('        -force-debug-info ^'+chr(10),'',1),encoding='utf8')"
+          if errorlevel 1 exit /b 1
           call freshGram\Telegram\build\prepare\win.bat silent
           if errorlevel 1 exit /b 1
           cd freshGram\Telegram
-          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%
+          call configure.bat x64 -D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH% -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT:STRING= -D DESKTOP_APP_ENABLE_LTO=OFF
           if errorlevel 1 exit /b 1
           cd ..
-          cmake --build out --config Release --target Telegram --parallel 2
+          set "NUMBER_OF_PROCESSORS=2"
+          set "_CL_=/MP1 /FS /cgthreads1"
+          set "LINK=/CGTHREADS:1"
+          set "CMAKE_BUILD_PARALLEL_LEVEL=1"
+          cmake --build out --config Release --target Telegram --parallel 1 -- /nr:false /v:minimal /p:PreferredToolArchitecture=x64 /p:UseMultiToolTask=true /p:EnforceProcessCountAcrossBuilds=true /p:MultiProcMaxCount=2
           if errorlevel 1 exit /b 1
+      - name: Check PE architecture and hash the linked client
+        id: verify
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = @('freshGram.exe','Telegram.exe') | ForEach-Object { Join-Path "$env:GITHUB_WORKSPACE\freshGram\out\Release" $_ } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$exe) { throw 'Build returned no client.' }
+          $reader = [System.IO.BinaryReader]::new([IO.File]::OpenRead($exe))
+          try {
+            if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Missing MZ header.' }
+            $reader.BaseStream.Position = 60
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Not an x64 PE.' }
+          } finally { $reader.Dispose() }
+          $digest = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "Client: $(Split-Path -Leaf $exe), SHA256 $digest" >> $env:GITHUB_STEP_SUMMARY
+          "FG_BINARY=$exe" >> $env:GITHUB_ENV
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
         with:
           name: freshGram-Windows-x64
-          path: |
-            freshGram/out/Release/freshGram.exe
-            freshGram/out/Release/Telegram.exe
+          path: ${{ env.FG_BINARY }}
           if-no-files-found: error

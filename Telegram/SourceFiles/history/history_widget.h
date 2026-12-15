@@ -767,6 +767,7 @@ private:
 	[[nodiscard]] bool hasSavedScroll() const;
 	void visibleAreaUpdated();
 	int countInitialScrollTop();
+	[[nodiscard]] bool followLatestMessages() const;
 	int countAutomaticScrollTop();
 	void preloadHistoryByScroll();
 	void checkReplyReturns();

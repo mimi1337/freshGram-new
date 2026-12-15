@@ -1243,9 +1243,15 @@ void Widget::chosenRow(const ChosenRow &chosen) {
 		return;
 	} else if (history) {
 		const auto peer = history->peer;
-		const auto showAtMsgId = controller()->uniqueChatsInSearchResults(
+		auto showAtMsgId = controller()->uniqueChatsInSearchResults(
 			_searchState
 		) ? ShowAtUnreadMsgId : row.message.fullId.msg;
+		// The server's unread cursor can stay behind while receipts are off.
+		// Request the last slice before either chat view restores its scroll.
+		if (showAtMsgId == ShowAtUnreadMsgId
+			&& !AyuSettings::ghost(&session()).sendReadMessages()) {
+			showAtMsgId = ShowAtTheEndMsgId;
+		}
 		auto params = Window::SectionShow(
 			Window::SectionShow::Way::ClearStack);
 		params.highlight = Window::SearchHighlightId(_searchState.query);
