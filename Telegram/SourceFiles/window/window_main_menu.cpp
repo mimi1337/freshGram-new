@@ -931,13 +931,13 @@ void MainMenu::setupMenu() {
 		)->toggleOn(std::move(ghostActiveChanges));
 
 		ghostModeToggle->toggledChanges(
-		) | rpl::on_next(
-			[controller = _controller](bool ghostMode)
-			{
-				auto &ghost = AyuSettings::ghost(&controller->session());
-				ghost.setGhostModeEnabled(ghostMode);
-			},
-			ghostModeToggle->lifetime());
+		) | rpl::on_next([controller = _controller](bool enabled) {
+			auto &ghost = AyuSettings::ghost(&controller->session());
+			// Model updates also emit toggledChanges. Only apply user changes.
+			if (enabled != ghost.isGhostModeActive()) {
+				ghost.setGhostModeEnabled(enabled);
+			}
+		}, ghostModeToggle->lifetime());
 	}
 
 	if (settings.showStreamerToggleInDrawer()) {

@@ -4,6 +4,7 @@
 // but be respectful and credit the original author.
 //
 // Copyright @Radolyn, 2026
+#include "ayu/features/quick_tools/integration.h"
 #include "ayu/ui/settings/settings_appearance.h"
 
 #include "lang_auto.h"
@@ -17,6 +18,7 @@
 #include "ayu/ui/settings/settings_main.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
 #include "styles/style_ayu_icons.h"
@@ -261,6 +263,24 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	});
 
 	const auto controller = builder.controller();
+	builder.addButton({
+		.id = u"ayu/quickTools"_q,
+		.title = tr::fresh_QuickTitle(),
+		.icon = { &st::menuIconSearch },
+		.onClick = [=] {
+			FreshTools::Show(controller->widget().get(), controller->session(), FreshTools::Tab::Profile);
+		},
+		.keywords = { u"bookmarks"_q, u"browser"_q, u"username"_q, u"NFT"_q, u"закладки"_q },
+	});
+	builder.addButton({
+		.id = u"ayu/importFont"_q,
+		.title = tr::fresh_QuickChoose(),
+		.icon = { &st::menuIconFont },
+		.onClick = [=] {
+			FreshTools::Show(controller->widget().get(), controller->session(), FreshTools::Tab::Font);
+		},
+		.keywords = { u"font"_q, u"ttf"_q, u"otf"_q, u"шрифт"_q },
+	});
 	builder.addButton({
 		.id = u"ayu/monoFont"_q,
 		.title = tr::ayu_MonospaceFont(),

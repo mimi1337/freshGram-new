@@ -469,6 +469,13 @@ void BuildMessageFieldElements(SectionBuilder &builder, AyuSectionBuilder &ayu) 
 		.icon = { &st::settingsButtonIconGift },
 	});
 	ayu.addSettingToggle({
+		.id = u"ayu/showBrowserButtonInMessageField"_q,
+		.title = tr::fresh_QuickWeb(),
+		.getter = &AyuSettings::showBrowserButtonInMessageField,
+		.setter = &AyuSettings::setShowBrowserButtonInMessageField,
+		.icon = { &st::menuIconSearch },
+	});
+	ayu.addSettingToggle({
 		.id = u"ayu/showTranslateButtonInMessageField"_q,
 		.title = tr::fresh_MessageFieldElementTranslate(),
 		.getter = &AyuSettings::showTranslateButtonInMessageField,

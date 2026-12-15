@@ -432,6 +432,7 @@ public:
 	[[nodiscard]] bool showMicrophoneButtonInMessageField() const { return _showMicrophoneButtonInMessageField.current(); }
 	[[nodiscard]] bool showAutoDeleteButtonInMessageField() const { return _showAutoDeleteButtonInMessageField.current(); }
 	[[nodiscard]] bool showGiftButtonInMessageField() const { return _showGiftButtonInMessageField.current(); }
+	[[nodiscard]] bool showBrowserButtonInMessageField() const { return _showBrowserButtonInMessageField.current(); }
 	[[nodiscard]] bool showTranslateButtonInMessageField() const { return _showTranslateButtonInMessageField.current(); }
 	[[nodiscard]] const QString &translateComposeTo() const { return _translateComposeTo.current(); }
 	[[nodiscard]] bool autoTranslateOutgoing() const { return _autoTranslateOutgoing.current(); }
@@ -617,6 +618,7 @@ public:
 	void setShowMicrophoneButtonInMessageField(bool val);
 	void setShowAutoDeleteButtonInMessageField(bool val);
 	void setShowGiftButtonInMessageField(bool val);
+	void setShowBrowserButtonInMessageField(bool val);
 	void setShowTranslateButtonInMessageField(bool val);
 	void setTranslateComposeTo(const QString &val);
 	void setAutoTranslateOutgoing(bool val);
@@ -828,7 +830,9 @@ public:
 	[[nodiscard]] rpl::producer<bool> showAutoDeleteButtonInMessageFieldChanges() const { return _showAutoDeleteButtonInMessageField.changes(); }
 	[[nodiscard]] rpl::producer<bool> showGiftButtonInMessageFieldValue() const { return _showGiftButtonInMessageField.value(); }
 	[[nodiscard]] rpl::producer<bool> showGiftButtonInMessageFieldChanges() const { return _showGiftButtonInMessageField.changes(); }
+	[[nodiscard]] rpl::producer<bool> showBrowserButtonInMessageFieldValue() const { return _showBrowserButtonInMessageField.value(); }
 	[[nodiscard]] rpl::producer<bool> showTranslateButtonInMessageFieldValue() const { return _showTranslateButtonInMessageField.value(); }
+	[[nodiscard]] rpl::producer<bool> showBrowserButtonInMessageFieldChanges() const { return _showBrowserButtonInMessageField.changes(); }
 	[[nodiscard]] rpl::producer<bool> showTranslateButtonInMessageFieldChanges() const { return _showTranslateButtonInMessageField.changes(); }
 	[[nodiscard]] rpl::producer<QString> translateComposeToValue() const { return _translateComposeTo.value(); }
 	[[nodiscard]] rpl::producer<bool> autoTranslateOutgoingValue() const { return _autoTranslateOutgoing.value(); }
@@ -1079,6 +1083,7 @@ private:
 	rpl::variable<bool> _showMicrophoneButtonInMessageField = true;
 	rpl::variable<bool> _showAutoDeleteButtonInMessageField = true;
 	rpl::variable<bool> _showGiftButtonInMessageField = true;
+	rpl::variable<bool> _showBrowserButtonInMessageField = true;
 	rpl::variable<bool> _showTranslateButtonInMessageField = true;
 	rpl::variable<QString> _translateComposeTo = QString("en");
 	rpl::variable<bool> _autoTranslateOutgoing = false;

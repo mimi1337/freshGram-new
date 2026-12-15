@@ -943,6 +943,7 @@ private:
 	Ui::IconButton * const _sendAsFile = nullptr;
 	Ui::IconButton * const _expand = nullptr;
 	Ui::IconButton * const _discardRichDraft = nullptr;
+	Ui::IconButton * const _browser = nullptr;
 	Ui::IconButton * const _translate = nullptr;
 	const std::unique_ptr<Ayu::ComposeTranslator> _translator;
 	object_ptr<Ui::FlatButton> _unblock;

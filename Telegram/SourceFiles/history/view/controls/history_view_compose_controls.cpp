@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ayu/features/quick_tools/integration.h"
 #include "history/view/controls/history_view_compose_controls.h"
 #include "ayu/features/plugins/plugins_ui.h"
 #include "ayu/features/plugins/plugins_service.h"
@@ -1270,6 +1271,9 @@ ComposeControls::ComposeControls(
 , _discardRichDraft(Ui::CreateChild<Ui::IconButton>(
 	_wrap.get(),
 	st::historyDiscardRichDraftButton))
+, _browser(_features.richEditor
+	? Ui::CreateChild<Ui::IconButton>(_wrap.get(), st::historyBrowserButton)
+	: nullptr)
 , _translate(_features.richEditor
 	? Ui::CreateChild<Ui::IconButton>(
 		_wrap.get(),
@@ -3129,6 +3133,7 @@ void ComposeControls::init() {
 		AyuSettings::getInstance().showAutoDeleteButtonInMessageFieldChanges() | rpl::to_empty,
 		session().data().aiComposeTones().updated() | rpl::to_empty,
 		AyuSettings::getInstance().showAiEditorButtonInMessageFieldChanges() | rpl::to_empty,
+		AyuSettings::getInstance().showBrowserButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showTranslateButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showAttachPopupChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showEmojiPopupChanges() | rpl::to_empty,
@@ -4753,6 +4758,12 @@ void ComposeControls::initTranslateButton() {
 	if (!_translate) {
 		return;
 	}
+	_browser->hide();
+	_browser->setAccessibleName(tr::fresh_QuickWeb(tr::now));
+	_browser->setToolTip(tr::fresh_QuickWeb(tr::now));
+	_browser->setClickedCallback([=] {
+		FreshTools::Show(_browser, session());
+	});
 	_translate->hide();
 	_translate->setAccessibleName(
 		tr::fresh_MessageFieldElementTranslate(tr::now));
@@ -5235,7 +5246,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
 	const auto translateShown = _translate && !_translate->isHidden();
-	const auto fieldWidth = size.width()
+	auto fieldWidth = size.width()
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
@@ -5276,6 +5287,15 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		- (_starsReaction
 			? (_st.starsSkip + _starsReaction->width())
 			: 0);
+	if (_browser) {
+		const auto shown = _history && settings.showBrowserButtonInMessageField()
+			&& !hideExtraButtons() && !isEditingMessage()
+			&& fieldWidth >= st::historyBrowserMinField + _browser->width();
+		_browser->setVisible(shown);
+		if (shown) {
+			fieldWidth -= _browser->width();
+		}
+	}
 	{
 		_field->resizeToWidth(fieldWidth);
 		if (_richDraftPreview) {
@@ -5366,6 +5386,10 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		if (_botCommandShown && settings.showCommandsButtonInMessageField()) {
 			right += _botCommandStart->width();
 		}
+	}
+	if (_browser && !_browser->isHidden()) {
+		_browser->moveToRight(right, buttonsTop);
+		right += _browser->width();
 	}
 	if (translateShown) {
 		_translate->moveToRight(right, buttonsTop);

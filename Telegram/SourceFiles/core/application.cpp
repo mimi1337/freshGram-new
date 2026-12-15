@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ayu/features/quick_tools/integration.h"
 #include "core/application.h"
 
 #include "data/data_abstract_structure.h"
@@ -341,6 +342,7 @@ void Application::run() {
 
 	// WHY: the design style picks the base font, so it is needed before the fonts start.
 	AyuUiSettings::setDesignStyle(AyuSettings::getInstance().designStyle());
+	FreshTools::RegisterFont();
 	style::SetCustomFont(settings().customFontFamily());
 	style::internal::StartFonts();
 

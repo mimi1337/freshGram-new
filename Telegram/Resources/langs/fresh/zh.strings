@@ -90,9 +90,6 @@
 "fresh_PluginsNoSandbox" = "插件需要操作系统的沙盒才能运行，而此系统不提供。Linux 请使用启用了 Landlock 的 5.13 或更高版本，Windows 请使用 10 或更高版本，macOS 请使用 10.15 或更高版本。";
 "fresh_PluginAcceptsFrom" = "接受以下插件的消息：{list}";
 "fresh_PluginAcceptsAny" = "任意插件";
-"fresh_PluginDangerLow" = "安全";
-"fresh_PluginDangerMedium" = "需注意";
-"fresh_PluginDangerHigh" = "危险";
 "fresh_PluginUpdateTitle" = "更新插件";
 "fresh_PluginInstalledTitle" = "插件已安装";
 "fresh_PluginUpdateFrom" = "已安装：{from}，此文件：{to}";
@@ -830,6 +827,7 @@
 "fresh_SecretNoteTtlSet" = "{name} 将自毁计时器设为 {time}";
 "fresh_SecretNoteTtlSetByYou" = "你将自毁计时器设为 {time}";
 "fresh_SecretNoteScreenshot" = "{name} 进行了截图";
+"fresh_PasscodeDisableConfirm" = "要停用本地密码吗？这将删除此设备上所有账号的私密聊天。";
 "fresh_SecretToastPasscodeRemoved" = "由于本地密码已被移除，私密聊天已被删除。";
 "fresh_SecretToastAcceptedElsewhere" = "该私密聊天已在另一台设备上被接受。";
 "fresh_SecretToastKeyFailed" = "私密聊天密钥交换失败。";

@@ -43,7 +43,13 @@ namespace {
 
 constexpr auto kMaxSettingsSize = std::uintmax_t(2) * 1024 * 1024;
 
-bool AccountsAttached = false;
+enum class AccountsVaultState {
+	Detached,
+	Ready,
+	Unreadable,
+};
+
+auto AccountsVault = AccountsVaultState::Detached;
 
 QString getAccountsPath() {
 	return cWorkingDir() + u"tdata/fresh_accounts.enc"_q;
@@ -85,20 +91,25 @@ GhostModeAccountSettings::GhostModeAccountSettings() {
 		_sendOfflinePacketAfterOnline.value(),
 		_sendOfflinePacketAfterOnlineLocked.value(),
 		_useScheduledMessages.value(),
-		_useScheduledMessagesLocked.value()
+		_useScheduledMessagesLocked.value(),
+		_markReadAfterAction.value(),
+		_markReadAfterActionLocked.value()
 	) | rpl::on_next([=](
 			bool readMsg, bool readMsgLocked,
 			bool readStories, bool readStoriesLocked,
 			bool online, bool onlineLocked,
 			bool upload, bool uploadLocked,
 			bool offline, bool offlineLocked,
-			bool scheduled, bool scheduledLocked) {
+			bool scheduled, bool scheduledLocked,
+			bool readAfterAction, bool readAfterActionLocked) {
+		const auto schedulingBlocked = readAfterActionLocked && readAfterAction;
 		_ghostModeActive = (readMsgLocked || !readMsg)
 			&& (readStoriesLocked || !readStories)
 			&& (onlineLocked || !online)
 			&& (uploadLocked || !upload)
 			&& (offlineLocked || offline)
-			&& (scheduledLocked || scheduled);
+			&& (scheduledLocked || schedulingBlocked || scheduled)
+			&& (readAfterActionLocked || !readAfterAction);
 	}, lifetime);
 }
 
@@ -175,14 +186,15 @@ void GhostModeAccountSettings::setGhostModeEnabled(bool val) {
 	if (!_sendOnlinePacketsLocked.current()) _sendOnlinePackets = !val;
 	if (!_sendUploadProgressLocked.current()) _sendUploadProgress = !val;
 	if (!_sendOfflinePacketAfterOnlineLocked.current()) _sendOfflinePacketAfterOnline = val;
-	if (!_useScheduledMessagesLocked.current()) {
-		_useScheduledMessages = val;
-		if (val) _markReadAfterAction = false;
+	// A pinned option takes precedence over its incompatible counterpart.
+	if (val && !markReadAfterActionLocked()) {
+		_markReadAfterAction = false;
 	}
-	if (!_markReadAfterActionLocked.current()) {
-		// Read on interact is off in the ghost mode and on otherwise,
-		// but never together with the scheduled messages.
-		_markReadAfterAction = !val && !_useScheduledMessages.current();
+	if (!useScheduledMessagesLocked()) {
+		_useScheduledMessages = val && !markReadAfterAction();
+	}
+	if (!val && !markReadAfterActionLocked()) {
+		_markReadAfterAction = !useScheduledMessages();
 	}
 	AyuSettings::save();
 
@@ -556,6 +568,9 @@ void AyuSettings::applyForcedGhost() {
 	ghost._sendOnlinePackets = false;
 	ghost._sendUploadProgress = false;
 	ghost._sendOfflinePacketAfterOnline = true;
+	if (!ghost.markReadAfterActionLocked()) {
+		ghost._markReadAfterAction = false;
+	}
 }
 
 void AyuSettings::attachVault() {
@@ -563,13 +578,19 @@ void AyuSettings::attachVault() {
 		return;
 	}
 	auto &settings = getInstance();
-	AccountsAttached = true;
+	// Never replace an unreadable vault with defaults on the next save.
+	AccountsVault = AccountsVaultState::Unreadable;
 	const auto path = getAccountsPath();
 	if (const auto bytes = FreshVault::ReadFile(path, true)) {
 		try {
 			const auto p = json::parse(bytes->constBegin(), bytes->constEnd());
-			if (p.contains("ghostModeSettings")
-				&& p["ghostModeSettings"].is_object()) {
+			if (!p.is_object()
+				|| (p.contains("ghostModeSettings")
+					&& !p["ghostModeSettings"].is_object())) {
+				LOG(("freshGram settings: invalid sealed accounts data"));
+				return;
+			}
+			if (p.contains("ghostModeSettings")) {
 				for (auto &[key, value] : p["ghostModeSettings"].items()) {
 					auto &slot = settings._ghostAccounts[std::stoull(key)];
 					if (!slot) {
@@ -597,20 +618,26 @@ void AyuSettings::attachVault() {
 			}
 		} catch (...) {
 			LOG(("freshGram settings: failed to parse the sealed accounts data"));
+			return;
 		}
 	} else if (QFile::exists(path)) {
 		LOG(("freshGram settings: could not read the sealed accounts data"));
+		return;
 	}
+	AccountsVault = AccountsVaultState::Ready;
 	applyForcedGhost();
 	save();
 }
 
 void AyuSettings::save() {
 	auto &settings = getInstance();
+	if (AccountsVault == AccountsVaultState::Unreadable
+		&& !settings._accountsVaulted) {
+		// Preserve the original file if migration has not finished.
+		return;
+	}
 	json p = settings;
-
-	auto strip = settings._accountsVaulted;
-	if (AccountsAttached) {
+	if (AccountsVault == AccountsVaultState::Ready) {
 		const auto sealed = json{
 			{ "ghostModeSettings", p["ghostModeSettings"] },
 			{ "shadowBanIds", p["shadowBanIds"] },
@@ -618,14 +645,18 @@ void AyuSettings::save() {
 			{ "pluginsProxyList", p["pluginsProxyList"] },
 			{ "geminiApiKey", p["geminiApiKey"] },
 		};
-		strip = FreshVault::WriteSealedFile(
-			getAccountsPath(),
-			QByteArray::fromStdString(sealed.dump()));
-		if (strip) {
+		if (!FreshVault::WriteSealedFile(
+				getAccountsPath(),
+				QByteArray::fromStdString(sealed.dump()))) {
+			LOG(("freshGram settings: could not save the sealed accounts data"));
+			if (!settings._accountsVaulted) {
+				return;
+			}
+		} else {
 			settings._accountsVaulted = true;
 		}
 	}
-	if (strip) {
+	if (settings._accountsVaulted) {
 		p.erase("ghostModeSettings");
 		p.erase("shadowBanIds");
 		p.erase("pluginsProxy");
@@ -1237,6 +1268,12 @@ void AyuSettings::setShowAutoDeleteButtonInMessageField(bool val) {
 void AyuSettings::setShowGiftButtonInMessageField(bool val) {
 	if (_showGiftButtonInMessageField.current() == val) return;
 	_showGiftButtonInMessageField = val;
+	save();
+}
+
+void AyuSettings::setShowBrowserButtonInMessageField(bool val) {
+	if (_showBrowserButtonInMessageField.current() == val) return;
+	_showBrowserButtonInMessageField = val;
 	save();
 }
 
@@ -2099,6 +2136,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"showMicrophoneButtonInMessageField", s._showMicrophoneButtonInMessageField.current()},
 		{"showAutoDeleteButtonInMessageField", s._showAutoDeleteButtonInMessageField.current()},
 		{"showGiftButtonInMessageField", s._showGiftButtonInMessageField.current()},
+		{"showBrowserButtonInMessageField", s._showBrowserButtonInMessageField.current()},
 		{"showTranslateButtonInMessageField", s._showTranslateButtonInMessageField.current()},
 		{"translateComposeTo", s._translateComposeTo.current()},
 		{"translationPlugin", s._translationPlugin.current()},
@@ -2302,6 +2340,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._showMicrophoneButtonInMessageField = j.value("showMicrophoneButtonInMessageField", defaults._showMicrophoneButtonInMessageField.current());
 	s._showAutoDeleteButtonInMessageField = j.value("showAutoDeleteButtonInMessageField", defaults._showAutoDeleteButtonInMessageField.current());
 	s._showGiftButtonInMessageField = j.value("showGiftButtonInMessageField", defaults._showGiftButtonInMessageField.current());
+	s._showBrowserButtonInMessageField = j.value("showBrowserButtonInMessageField", defaults._showBrowserButtonInMessageField.current());
 	s._showTranslateButtonInMessageField = j.value("showTranslateButtonInMessageField", defaults._showTranslateButtonInMessageField.current());
 	s._translateComposeTo = j.value("translateComposeTo", defaults._translateComposeTo.current());
 	s._translationPlugin = j.value("translationPlugin", defaults._translationPlugin.current());

@@ -153,6 +153,12 @@ storyAuthorUserpic: UserpicButton(defaultUserpicButton) {
 }
 storyAuthorUserpicLeft: 17px;
 
+historyBrowserMinField: 112px;
+historyBrowserButton: IconButton(historyAttach) {
+	icon: icon {{ "settings/language", historyComposeIconFg }};
+	iconOver: icon {{ "settings/language", historyComposeIconFgOver }};
+}
+
 historyTranslateIconOn: icon {{ "chat/input_translate", windowActiveTextFg }};
 
 historyTranslateButton: IconButton(historyAttach) {

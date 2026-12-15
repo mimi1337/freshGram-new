@@ -142,6 +142,12 @@ set(ayugram_files
         ayu/ayu_state.cpp
         ayu/ayu_state.h
         ayu/ayu_settings.cpp
+        ayu/features/quick_tools/model.cpp
+        ayu/features/quick_tools/model.h
+        ayu/features/quick_tools/panel.cpp
+        ayu/features/quick_tools/panel.h
+        ayu/features/quick_tools/integration.cpp
+        ayu/features/quick_tools/integration.h
         ayu/ayu_settings.h
         ayu/ayu_infra.cpp
         ayu/ayu_infra.h

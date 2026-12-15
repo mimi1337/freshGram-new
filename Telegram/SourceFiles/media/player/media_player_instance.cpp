@@ -63,6 +63,10 @@ base::options::toggle OptionDisableAutoplayNext({
 		"Audio file / Voice Message / Video message.",
 });
 
+[[nodiscard]] bool BlockedByPasscode(AudioMsgId::Type type) {
+	return (type == AudioMsgId::Type::Voice) && Core::App().passcodeLocked();
+}
+
 [[nodiscard]] float64 LookupPlaybackSpeed(const AudioMsgId &audioId) {
 	if (!audioId.changeablePlaybackSpeed()) {
 		return 1.;
@@ -216,6 +220,14 @@ Instance::Instance()
 		} else {
 			resumeOnCall(AudioMsgId::Type::Voice);
 			resumeOnCall(AudioMsgId::Type::Song);
+		}
+	}, _lifetime);
+
+	Core::App().passcodeLockChanges(
+	) | rpl::on_next([=](bool locked) {
+		if (locked) {
+			_voiceData.resumeOnCallEnd = false;
+			pause(AudioMsgId::Type::Voice);
 		}
 	}, _lifetime);
 
@@ -888,6 +900,9 @@ not_null<Instance*> instance() {
 }
 
 void Instance::play(AudioMsgId::Type type) {
+	if (BlockedByPasscode(type)) {
+		return;
+	}
 	if (const auto data = getData(type)) {
 		if (!data->streamed || IsStopped(getState(type).state)) {
 			play(data->current);
@@ -905,7 +920,7 @@ void Instance::play(
 		const AudioMsgId &audioId,
 		std::optional<PlaylistContext> context) {
 	const auto document = audioId.audio();
-	if (!document) {
+	if (!document || BlockedByPasscode(audioId.type())) {
 		return;
 	}
 	_pendingContext = context;
@@ -1167,6 +1182,9 @@ void Instance::setupShuffleData(not_null<Data*> data) {
 }
 
 void Instance::playPause(AudioMsgId::Type type) {
+	if (BlockedByPasscode(type)) {
+		return;
+	}
 	if (const auto data = getData(type)) {
 		if (!data->streamed) {
 			play(data->current);
@@ -1274,6 +1292,9 @@ void Instance::seekStreamed(
 		not_null<Data*> data,
 		float64 progress,
 		bool keepPaused) {
+	if (BlockedByPasscode(data->type)) {
+		return;
+	}
 	const auto streamed = data->streamed.get();
 	if (!streamed) {
 		return;

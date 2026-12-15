@@ -127,7 +127,8 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 									   rpl::producer<QString> buttonLabel,
 									   bool toggledWhenAll,
 									   std::vector<Fn<bool()>> lockChecks,
-									   rpl::event_stream<> *lockChanges) {
+									   rpl::event_stream<> *lockChanges,
+									   GroupToggle group) {
 	const auto button = container->add(object_ptr<Ui::SettingsButton>(
 		container,
 		nullptr,
@@ -258,18 +259,17 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 
 	state->anyChanges.events_starting_with(
 		rpl::empty_value()
-	) | rpl::map(countUnlockedChecked) | on_next([=](int count)
-												 {
-													 const auto total = countTotal();
-													 if (toggledWhenAll) {
-														 checkView->setChecked(total > 0 && count == total,
-																			   anim::type::normal);
-													 } else {
-														 checkView->setChecked(count != 0,
-																			   anim::type::normal);
-													 }
-												 },
-												 toggleButton->lifetime());
+	) | on_next([=] {
+		if (group.getter) {
+			checkView->setChecked(group.getter(), anim::type::normal);
+			return;
+		}
+		const auto count = countUnlockedChecked();
+		const auto total = countTotal();
+		checkView->setChecked(
+			toggledWhenAll ? (total > 0 && count == total) : (count != 0),
+			anim::type::normal);
+	}, toggleButton->lifetime());
 	checkView->setLocked(false);
 	checkView->finishAnimating();
 
@@ -355,17 +355,19 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 						button->lifetime());
 
 	toggleButton->clicks(
-	) | on_next([=]
-						{
-							const auto checked = !checkView->checked();
-							for (auto i = 0u; i < state->innerChecks.size(); ++i) {
-								if (i < state->lockChecks.size() && state->lockChecks[i] && state->lockChecks[i]()) {
-									continue;
-								}
-								state->innerChecks[i]->setChecked(checked, anim::type::normal);
-							}
-						},
-						toggleButton->lifetime());
+	) | on_next([=] {
+		const auto checked = !checkView->checked();
+		if (group.setter) {
+			group.setter(checked);
+			return;
+		}
+		for (auto i = 0u; i < state->innerChecks.size(); ++i) {
+			if (i < state->lockChecks.size() && state->lockChecks[i] && state->lockChecks[i]()) {
+				continue;
+			}
+			state->innerChecks[i]->setChecked(checked, anim::type::normal);
+		}
+	}, toggleButton->lifetime());
 
 	return button;
 }
@@ -374,7 +376,8 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 						  rpl::producer<QString> title,
 						  std::vector<NestedEntry> checkboxes,
 						  bool toggledWhenAll,
-						  QString description) {
+						  QString description,
+						  GroupToggle group) {
 	struct CheckboxEntry {
 		not_null<Ui::AbstractCheckView*> checkView;
 		Ui::Checkbox *checkbox = nullptr;
@@ -466,12 +469,13 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 				anim::type::normal);
 		});
 
-		checkView->checkedValue(
-		) | on_next([=](bool enabled)
-							{
-								cState->checkboxes[idx].setter(enabled);
-							},
-							container->lifetime());
+		checkView->checkedChanges(
+		) | on_next([=](bool enabled) {
+			const auto &entry = cState->checkboxes[idx];
+			if (entry.getter() != enabled) {
+				entry.setter(enabled);
+			}
+		}, container->lifetime());
 
 		cState->entries.push_back(CheckboxEntry{ checkView, checkbox, button });
 		innerChecks.push_back(checkView);
@@ -508,7 +512,8 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 		std::move(title),
 		toggledWhenAll,
 		std::move(lockChecks),
-		&cState->lockChanges);
+		&cState->lockChanges,
+		std::move(group));
 	container->add(std::move(wrap));
 	container->widthValue(
 	) | on_next([=](int w)
@@ -534,6 +539,8 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 					}
 				}
 			}
+			// Two profiles can have the same values but different locks.
+			cState->lockChanges.fire({});
 		},
 		.widget = toggleWidget,
 	};

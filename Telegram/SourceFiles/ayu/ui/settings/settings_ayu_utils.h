@@ -39,6 +39,11 @@ void SetupCopyLinkMenus(
 
 void ShowRestartPrompt(not_null<Window::SessionController*> controller);
 
+struct GroupToggle {
+	Fn<bool()> getter;
+	Fn<void(bool)> setter;
+};
+
 not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 									   const style::SettingsButton &st,
 									   std::vector<not_null<Ui::AbstractCheckView*>> innerCheckViews,
@@ -46,7 +51,8 @@ not_null<Ui::RpWidget*> AddInnerToggle(not_null<Ui::VerticalLayout*> container,
 									   rpl::producer<QString> buttonLabel,
 									   bool toggledWhenAll,
 									   std::vector<Fn<bool()>> lockChecks = {},
-									   rpl::event_stream<> *lockChanges = nullptr);
+									   rpl::event_stream<> *lockChanges = nullptr,
+									   GroupToggle group = {});
 
 struct CollapsibleToggleResult {
 	Fn<void()> refresh;
@@ -57,7 +63,8 @@ CollapsibleToggleResult AddCollapsibleToggle(not_null<Ui::VerticalLayout*> conta
 						  rpl::producer<QString> title,
 						  std::vector<NestedEntry> checkboxes,
 						  bool toggledWhenAll,
-						  QString description = QString());
+						  QString description = QString(),
+						  GroupToggle group = {});
 
 not_null<Button*> AddChooseButtonWithIconAndRightTextInner(not_null<Ui::VerticalLayout*> container,
 											  not_null<Window::SessionController*> controller,

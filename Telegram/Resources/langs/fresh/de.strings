@@ -90,9 +90,6 @@
 "fresh_PluginsNoSandbox" = "Plugins brauchen die Sandbox des Betriebssystems, und dieses System bietet sie nicht. Nutze unter Linux Version 5.13 oder neuer mit aktiviertem Landlock, unter Windows Version 10 oder neuer, unter macOS Version 10.15 oder neuer.";
 "fresh_PluginAcceptsFrom" = "Nimmt Nachrichten an von: {list}";
 "fresh_PluginAcceptsAny" = "jedem Plugin";
-"fresh_PluginDangerLow" = "Sicher";
-"fresh_PluginDangerMedium" = "Erfordert Aufmerksamkeit";
-"fresh_PluginDangerHigh" = "Gefährlich";
 "fresh_PluginUpdateTitle" = "Plugin aktualisieren";
 "fresh_PluginInstalledTitle" = "Plugin installiert";
 "fresh_PluginUpdateFrom" = "Installiert: {from}, diese Datei: {to}";
@@ -843,6 +840,7 @@
 "fresh_SecretNoteTtlSet" = "{name} hat den Selbstzerstörungs-Timer eingestellt: {time}";
 "fresh_SecretNoteTtlSetByYou" = "Du hast den Selbstzerstörungs-Timer eingestellt: {time}";
 "fresh_SecretNoteScreenshot" = "{name} hat einen Screenshot gemacht";
+"fresh_PasscodeDisableConfirm" = "Lokalen Sperrcode deaktivieren? Dadurch werden die geheimen Chats aller Konten auf diesem Gerät gelöscht.";
 "fresh_SecretToastPasscodeRemoved" = "Geheime Chats wurden gelöscht, weil der lokale Passcode entfernt wurde.";
 "fresh_SecretToastAcceptedElsewhere" = "Der geheime Chat wurde auf einem anderen Gerät angenommen.";
 "fresh_SecretToastKeyFailed" = "Der Schlüsselaustausch für den geheimen Chat ist fehlgeschlagen.";

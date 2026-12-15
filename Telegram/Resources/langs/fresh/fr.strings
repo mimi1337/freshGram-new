@@ -90,9 +90,6 @@
 "fresh_PluginsNoSandbox" = "Les plugins ont besoin du bac à sable du système d'exploitation, et ce système ne le fournit pas. Sous Linux, utilisez la version 5.13 ou plus récente avec Landlock activé, sous Windows la version 10 ou plus récente, sous macOS la version 10.15 ou plus récente.";
 "fresh_PluginAcceptsFrom" = "Accepte les messages de : {list}";
 "fresh_PluginAcceptsAny" = "n’importe quel plugin";
-"fresh_PluginDangerLow" = "Sûr";
-"fresh_PluginDangerMedium" = "À surveiller";
-"fresh_PluginDangerHigh" = "Dangereux";
 "fresh_PluginUpdateTitle" = "Mettre à jour le plugin";
 "fresh_PluginInstalledTitle" = "Plugin installé";
 "fresh_PluginUpdateFrom" = "Installé : {from}, ce fichier : {to}";
@@ -851,6 +848,7 @@
 "fresh_SecretNoteTtlSet" = "{name} a réglé le minuteur d'autodestruction : {time}";
 "fresh_SecretNoteTtlSetByYou" = "Vous avez réglé le minuteur d'autodestruction : {time}";
 "fresh_SecretNoteScreenshot" = "{name} a fait une capture d'écran";
+"fresh_PasscodeDisableConfirm" = "Désactiver le code d’accès local ? Les discussions secrètes de tous les comptes seront supprimées de cet appareil.";
 "fresh_SecretToastPasscodeRemoved" = "Les discussions secrètes ont été supprimées car le code d'accès local a été retiré.";
 "fresh_SecretToastAcceptedElsewhere" = "La discussion secrète a été acceptée sur un autre appareil.";
 "fresh_SecretToastKeyFailed" = "L'échange de clés de la discussion secrète a échoué.";

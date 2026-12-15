@@ -5,6 +5,7 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include "ayu/features/quick_tools/integration.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_ui_settings.h"
 #include "info/profile/info_profile_actions.h"
@@ -1815,6 +1816,23 @@ Section DetailsFiller::makeInfo() {
 				tr::lng_freshgram_info_dc(),
 				DataCenterValue(_peer),
 				tr::lng_context_copy_text(tr::now));
+		}
+		if (user->isSelf()) {
+			auto profile = FreshTools::ProfileValue(user->session());
+			addInfoLine(
+				tr::fresh_QuickAlias(),
+				rpl::duplicate(profile) | rpl::map([](const FreshTools::Profile &value) {
+					return value.alias.isEmpty()
+						? TextWithEntities()
+						: TextWithEntities::Simple(u"💎 @"_q + value.alias);
+				}));
+			addInfoLine(
+				tr::fresh_QuickMark(),
+				std::move(profile) | rpl::map([](const FreshTools::Profile &value) {
+					return value.badge
+						? TextWithEntities::Simple(tr::fresh_QuickVerified(tr::now))
+						: TextWithEntities();
+				}));
 		}
 		const auto callback = UsernamesLinkCallback(
 			_peer,

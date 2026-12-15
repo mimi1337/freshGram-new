@@ -90,9 +90,6 @@
 "fresh_PluginsNoSandbox" = "I plugin richiedono la sandbox del sistema operativo, e questo sistema non la fornisce. Su Linux usa la versione 5.13 o successiva con Landlock attivo, su Windows la versione 10 o successiva, su macOS la versione 10.15 o successiva.";
 "fresh_PluginAcceptsFrom" = "Accetta messaggi da: {list}";
 "fresh_PluginAcceptsAny" = "qualsiasi plugin";
-"fresh_PluginDangerLow" = "Sicuro";
-"fresh_PluginDangerMedium" = "Richiede attenzione";
-"fresh_PluginDangerHigh" = "Pericoloso";
 "fresh_PluginUpdateTitle" = "Aggiorna plugin";
 "fresh_PluginInstalledTitle" = "Plugin installato";
 "fresh_PluginUpdateFrom" = "Installata: {from}, questo file: {to}";
@@ -851,6 +848,7 @@
 "fresh_SecretNoteTtlSet" = "{name} ha impostato il timer di autodistruzione: {time}";
 "fresh_SecretNoteTtlSetByYou" = "Hai impostato il timer di autodistruzione: {time}";
 "fresh_SecretNoteScreenshot" = "{name} ha fatto uno screenshot";
+"fresh_PasscodeDisableConfirm" = "Disattivare il codice di accesso locale? Le chat segrete di tutti gli account verranno eliminate da questo dispositivo.";
 "fresh_SecretToastPasscodeRemoved" = "Le chat segrete sono state eliminate perché il codice di accesso locale è stato rimosso.";
 "fresh_SecretToastAcceptedElsewhere" = "La chat segreta è stata accettata su un altro dispositivo.";
 "fresh_SecretToastKeyFailed" = "Lo scambio delle chiavi della chat segreta non è riuscito.";

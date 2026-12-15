@@ -432,11 +432,15 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 					[state] { return AyuSettings::ghost(state->selectedUserId.current()).useScheduledMessages(); },
 					[state](bool v) {
 						auto &ghost = AyuSettings::ghost(state->selectedUserId.current());
-						ghost.setUseScheduledMessages(v);
-						if (v) {
+						if (v && ghost.markReadAfterAction()) {
+							if (ghost.markReadAfterActionLocked()) {
+								state->refreshCheckboxes();
+								return;
+							}
 							ghost.setMarkReadAfterAction(false);
-							if (state->refreshCheckboxes) state->refreshCheckboxes();
 						}
+						ghost.setUseScheduledMessages(v);
+						state->refreshCheckboxes();
 					},
 					[state] { return AyuSettings::ghost(state->selectedUserId.current()).useScheduledMessagesLocked(); },
 					[state](bool v) { AyuSettings::ghost(state->selectedUserId.current()).setUseScheduledMessagesLocked(v); }
@@ -446,11 +450,15 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 					[state] { return !AyuSettings::ghost(state->selectedUserId.current()).markReadAfterAction(); },
 					[state](bool v) {
 						auto &ghost = AyuSettings::ghost(state->selectedUserId.current());
-						ghost.setMarkReadAfterAction(!v);
-						if (!v) {
+						if (!v && ghost.useScheduledMessages()) {
+							if (ghost.useScheduledMessagesLocked()) {
+								state->refreshCheckboxes();
+								return;
+							}
 							ghost.setUseScheduledMessages(false);
-							if (state->refreshCheckboxes) state->refreshCheckboxes();
 						}
+						ghost.setMarkReadAfterAction(!v);
+						state->refreshCheckboxes();
 					},
 					[state] { return AyuSettings::ghost(state->selectedUserId.current()).markReadAfterActionLocked(); },
 					[state](bool v) { AyuSettings::ghost(state->selectedUserId.current()).setMarkReadAfterActionLocked(v); }
@@ -462,7 +470,16 @@ void BuildGhostEssentials(SectionBuilder &builder) {
 				tr::ayu_GhostModeToggle(),
 				std::move(checkboxes),
 				true,
-				tr::ayu_GhostModeOptionShiftDescription(tr::now));
+				tr::ayu_GhostModeOptionShiftDescription(tr::now),
+				GroupToggle{
+					.getter = [state] {
+						return AyuSettings::ghost(state->selectedUserId.current()).isGhostModeActive();
+					},
+					.setter = [state](bool enabled) {
+						AyuSettings::ghost(state->selectedUserId.current()).setGhostModeEnabled(enabled);
+						state->refreshCheckboxes();
+					},
+				});
 			state->refreshCheckboxes = std::move(collapsible.refresh);
 			if (wctx.highlights && collapsible.widget) {
 				wctx.highlights->push_back(std::make_pair(

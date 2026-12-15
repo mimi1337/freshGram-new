@@ -44,12 +44,13 @@ namespace {
 
 using namespace Builder;
 
-void DisablePasscode() {
+[[nodiscard]] bool DisablePasscode() {
+	if (!Core::App().domain().local().setPasscode(QByteArray())) {
+		return false;
+	}
 	FreshPasscodeGuard::RegisterSuccess();
-	// WHY: an empty passcode always uses the cheap key, it cannot fail.
-	[[maybe_unused]] const auto ok = Core::App().domain().local().setPasscode(
-		QByteArray());
 	Core::App().localPasscodeChanged();
+	return true;
 }
 
 } // namespace
@@ -612,14 +613,6 @@ void BuildManageContent(SectionBuilder &builder) {
 	});
 
 	AyuUi::AddPasscodeSecuritySettings(builder);
-
-	builder.add(nullptr, [] {
-		return SearchEntry{
-			.id = u"passcode/disable"_q,
-			.title = tr::lng_settings_passcode_disable(tr::now),
-			.keywords = { u"disable"_q, u"remove"_q, u"turn off"_q },
-		};
-	});
 }
 
 class LocalPasscodeManage : public Section<LocalPasscodeManage> {
@@ -631,20 +624,15 @@ public:
 
 	[[nodiscard]] rpl::producer<QString> title() override;
 
-	void showFinished() override;
 	[[nodiscard]] rpl::producer<> sectionShowBack() override;
 
 	[[nodiscard]] rpl::producer<std::vector<Type>> removeFromStack() override;
 
-	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToBottom(
-		not_null<Ui::RpWidget*> parent) override;
-
 private:
 	void setupContent();
+	void confirmDisable();
 
-	rpl::variable<bool> _isBottomFillerShown;
 	rpl::event_stream<> _showBack;
-	QPointer<Ui::RpWidget> _disableButton;
 
 };
 
@@ -676,7 +664,7 @@ void LocalPasscodeManage::setupContent() {
 		[=] { _showBack.fire({}); },
 		[] { return Core::App().lastNonIdleTime(); });
 
-	const SectionBuildMethod buildMethod = [](
+	const SectionBuildMethod buildMethod = [this](
 			not_null<Ui::VerticalLayout*> container,
 			not_null<Window::SessionController*> controller,
 			Fn<void(Type)> showOther,
@@ -695,6 +683,15 @@ void LocalPasscodeManage::setupContent() {
 			.highlights = highlights,
 		});
 		BuildManageContent(builder);
+		builder.addSkip();
+		builder.addButton({
+			.id = u"passcode/disable"_q,
+			.title = tr::lng_settings_passcode_disable(),
+			.st = &st::settingsAttentionButton,
+			.onClick = [this] { confirmDisable(); },
+			.keywords = { u"disable"_q, u"remove"_q, u"turn off"_q },
+		});
+		builder.addSkip();
 
 		std::move(showFinished) | rpl::on_next([=] {
 			for (const auto &[id, entry] : *highlights) {
@@ -713,47 +710,35 @@ void LocalPasscodeManage::setupContent() {
 	Ui::ResizeFitChild(this, content);
 }
 
-base::weak_qptr<Ui::RpWidget> LocalPasscodeManage::createPinnedToBottom(
-		not_null<Ui::RpWidget*> parent) {
+void LocalPasscodeManage::confirmDisable() {
 	const auto weak = base::make_weak(this);
-	auto callback = [=] {
-		controller()->show(
-			Ui::MakeConfirmBox({
-				.text = tr::lng_settings_passcode_disable_sure(),
-				.confirmed = [=](Fn<void()> &&close) {
-					DisablePasscode();
-					Core::App().settings().setSystemUnlockEnabled(false);
-					Core::App().saveSettingsDelayed();
-
-					close();
-					if (weak) {
-						_showBack.fire({});
-					}
-					if (weak) {
-						controller()->hideSpecialLayer();
-					}
-				},
-				.confirmText = tr::lng_settings_auto_night_disable(),
-				.confirmStyle = &st::attentionBoxButton,
-			}));
-	};
-	auto bottomButton = CloudPassword::CreateBottomDisableButton(
-		parent,
-		geometryValue(),
-		tr::lng_settings_passcode_disable(),
-		std::move(callback));
-
-	_isBottomFillerShown = base::take(bottomButton.isBottomFillerShown);
-	_disableButton = bottomButton.button.get();
-
-	return bottomButton.content;
-}
-
-void LocalPasscodeManage::showFinished() {
-	Section<LocalPasscodeManage>::showFinished();
-	controller()->checkHighlightControl(
-		u"passcode/disable"_q,
-		_disableButton);
+	controller()->show(Ui::MakeConfirmBox({
+		.text = tr::fresh_PasscodeDisableConfirm(),
+		.confirmed = [=](Fn<void()> &&close) {
+			if (!weak) {
+				close();
+				return;
+			}
+			if (!DisablePasscode()) {
+				close();
+				if (weak) {
+					controller()->showToast(tr::fresh_PasscodeKdfFailed(tr::now));
+				}
+				return;
+			}
+			Core::App().settings().setSystemUnlockEnabled(false);
+			Core::App().saveSettingsDelayed();
+			close();
+			if (weak) {
+				_showBack.fire({});
+			}
+			if (weak) {
+				controller()->hideSpecialLayer();
+			}
+		},
+		.confirmText = tr::lng_settings_auto_night_disable(),
+		.confirmStyle = &st::attentionBoxButton,
+	}));
 }
 
 rpl::producer<> LocalPasscodeManage::sectionShowBack() {
