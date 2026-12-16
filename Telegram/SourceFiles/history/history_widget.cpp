@@ -5,7 +5,6 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "ayu/features/quick_tools/integration.h"
 #include "ayu/secret/secret_peer.h"
 #include "ayu/ayu_ui_settings.h"
 #include "history/history_widget.h"
@@ -327,7 +326,6 @@ HistoryWidget::HistoryWidget(
 , _discardRichDraft(Ui::CreateChild<Ui::IconButton>(
 	this,
 	st::historyDiscardRichDraftButton))
-, _browser(Ui::CreateChild<Ui::IconButton>(this, st::historyBrowserButton))
 , _translate(Ui::CreateChild<Ui::IconButton>(
 	this,
 	st::historyTranslateButton))
@@ -969,7 +967,6 @@ HistoryWidget::HistoryWidget(
 		AyuSettings::getInstance().showMicrophoneButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showAutoDeleteButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showGiftButtonInMessageFieldChanges() | rpl::to_empty,
-		AyuSettings::getInstance().showBrowserButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showTranslateButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showAiEditorButtonInMessageFieldChanges() | rpl::to_empty,
 		AyuSettings::getInstance().showAttachPopupChanges() | rpl::to_empty,
@@ -4538,7 +4535,6 @@ void HistoryWidget::updateControlsVisibility() {
 		if (_giftToUser) {
 			_giftToUser->hide();
 		}
-		_browser->hide();
 		_translate->hide();
 		if (_ttlInfo) {
 			_ttlInfo->hide();
@@ -4763,7 +4759,6 @@ void HistoryWidget::updateControlsVisibility() {
 		if (_giftToUser) {
 			_giftToUser->hide();
 		}
-		_browser->hide();
 		_translate->hide();
 		if (_ttlInfo) {
 			_ttlInfo->hide();
@@ -7804,12 +7799,6 @@ void HistoryWidget::updateExpandButtonGeometry() {
 }
 
 void HistoryWidget::initTranslateButton() {
-	_browser->hide();
-	_browser->setAccessibleName(tr::fresh_QuickWeb(tr::now));
-	_browser->setToolTip(tr::fresh_QuickWeb(tr::now));
-	_browser->setClickedCallback([=] {
-		FreshTools::Show(_browser, session());
-	});
 	_translate->hide();
 	_translate->setAccessibleName(
 		tr::fresh_MessageFieldElementTranslate(tr::now));
@@ -8038,10 +8027,6 @@ void HistoryWidget::moveFieldControls() {
 	if (kbShowShown || (_cmdStartShown && settings.showCommandsButtonInMessageField()) || silentShown) {
 		right += _botCommandStart->width();
 	}
-	if (!_browser->isHidden()) {
-		_browser->moveToRight(right, buttonsBottom);
-		right += _browser->width();
-	}
 	if (!_translate->isHidden()) {
 		_translate->moveToRight(right, buttonsBottom);
 		right += _translate->width();
@@ -8150,16 +8135,6 @@ void HistoryWidget::updateFieldSize() {
 	}
 	if (_ttlInfo && _ttlInfo->isVisible() && settings.showAutoDeleteButtonInMessageField()) {
 		fieldWidth -= _ttlInfo->width();
-	}
-
-	const auto browserShown = settings.showBrowserButtonInMessageField()
-		&& !_field->isHidden()
-		&& !_send->isHidden()
-		&& !hideExtraButtons()
-		&& fieldWidth >= st::historyBrowserMinField + _browser->width();
-	_browser->setVisible(browserShown);
-	if (browserShown) {
-		fieldWidth -= _browser->width();
 	}
 	if (_fieldDisabled) {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
